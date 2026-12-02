@@ -17,6 +17,6 @@
 
 - [x] 3.1 Update `docs/topics/07-activities.md`: which values are copied (plain by prototype, null-prototype included) and that a live run's rejection is reported on the console with the remedy
 - [x] 3.2 Update `docs/topics/09-lazy-imports.md`: a failed import is reported and the value stays `undefined`; a namespace resolves too, but resolving the export keeps the component's type
-- [ ] 3.3 Push and publish both topics through `docs/contentful-sync/` (push.py + publish_entry); confirm the published versions
+- [x] 3.3 Push and publish both topics through `docs/contentful-sync/` (push.py + publish_entry); confirm the published versions
 - [x] 3.4 Add a patch changeset for `@loom-js/core` naming both fixes and the new console errors
-- [ ] 3.5 `pnpm format:check`; pause for IDE diff review before commit
+- [x] 3.5 `pnpm format:check`; pause for IDE diff review before commit
