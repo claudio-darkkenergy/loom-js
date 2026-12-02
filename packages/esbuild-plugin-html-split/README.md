@@ -99,6 +99,8 @@ The plugin reads esbuild's metafile after each build and sorts every output:
 3. **Entry points** — `entryPoints` / `spa` matches go to `js` / `css`.
 4. **Everything else** — `common.js` / `common.css`.
 
+With `twoPassCss`, classification runs on pass two's outputs, read against pass two's own `dynamic-import` edges, so a chunk that pass two renames is still classified as dynamic.
+
 ### Route scopes
 
 In SPA mode each route's page chunks are recognised by name prefix: a chunk belongs to a route when its basename starts with `routeScopeOf(route).slice(1) + '-'`. `routeScopeOf` is exported: it is the route path, except `/` maps to `/pages`. Name your route page modules so esbuild's chunk names carry that prefix (e.g. a `pages/` directory for the home route, a `docs/` directory for `/docs`).

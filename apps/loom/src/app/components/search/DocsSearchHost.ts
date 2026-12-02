@@ -1,6 +1,5 @@
 import { component, lazyImport } from '@loom-js/core';
 
-import './search.module.css';
 import { docsSearchToggle } from '@/app/logic/activity/toggles';
 
 // Starts loading on the first open only; cached for the window after. The

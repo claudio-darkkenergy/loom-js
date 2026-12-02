@@ -104,12 +104,10 @@ export const htmlSplit: (pluginOptions: HtmlSplitPluginOptions) => Plugin = ({
                         return acc;
                     }
 
-                    // Dynamic-import targets load on demand from their
-                    // importer; surfaced separately so templates can choose
-                    // to preload route chunks without eagerly evaluating
-                    // everything that is `import()`ed (e.g. grammar modules
-                    // that depend on an importer-sequenced global).
-                    if (isJs && dynamicChunkPaths.has(outputPath)) {
+                    // Dynamic-import targets load from their importer, never
+                    // eagerly. Read from `from`'s own edges: pass two renames
+                    // any chunk whose content changed.
+                    if (isJs && dynamicChunks.has(outputPath)) {
                         acc.dynamic.js.push(resourcePath);
                         return acc;
                     }

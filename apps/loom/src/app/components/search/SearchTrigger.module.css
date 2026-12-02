@@ -1,0 +1,7 @@
+.trigger {
+    /* The hint reads as a key cap, not button text. */
+    :global(.kbd) {
+        font-size: var(--font-size-00);
+        padding-inline: 0.375rem;
+    }
+}

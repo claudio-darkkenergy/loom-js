@@ -8,6 +8,8 @@ import {
 
 import { App } from './app';
 
+export { lazyModules } from './lazy-modules';
+
 declare const __DEV__: boolean;
 declare const __FIXTURE_NAME__: string;
 

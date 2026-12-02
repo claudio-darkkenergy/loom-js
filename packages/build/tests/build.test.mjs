@@ -307,6 +307,89 @@ describe('development build', () => {
     });
 });
 
+describe('lazy chunk delivery', () => {
+    // `Widget` is imported lazily by the app; `Panel` by the `/docs` route
+    // page. Each applies a class from a CSS module nothing else imports.
+    const lazyChunks = [
+        { className: 'widget', name: 'Widget' },
+        { className: 'panel', name: 'Panel' }
+    ];
+
+    const findOutput = async (outDir, pattern) =>
+        (await readdir(outDir)).find((file) => pattern.test(file));
+
+    const readShells = async (outDir) => {
+        const files = (await readdir(outDir, { recursive: true })).filter(
+            (file) => file.endsWith('.html')
+        );
+
+        return Promise.all(
+            files.map(async (file) => ({
+                file,
+                html: await read(outDir, file)
+            }))
+        );
+    };
+
+    for (const mode of ['development', 'production']) {
+        it(`ships lazy CSS in the entry stylesheet and never tags lazy chunks (${mode})`, async () => {
+            const outDir = await tempOutDir();
+
+            await build(await resolveFixture(mode, outDir));
+
+            const entryCss = await read(outDir, 'static/js/spa.css');
+            const shells = await readShells(outDir);
+
+            assert.ok(shells.length >= 2, 'shells were emitted');
+
+            for (const { className, name } of lazyChunks) {
+                const chunk = await findOutput(
+                    outDir,
+                    new RegExp(`^${name}-\\w+\\.js$`)
+                );
+
+                assert.ok(chunk, `${name} chunk exists`);
+
+                // The class the lazy JS applies is a selector in the
+                // stylesheet every shell links, whatever minification did.
+                const source = await read(outDir, chunk);
+                const appliedClass = source.match(
+                    new RegExp(`${className}:\\s*"([^"]+)"`)
+                )?.[1];
+
+                assert.ok(appliedClass, `${name} applies a CSS-module class`);
+                assert.match(
+                    entryCss,
+                    new RegExp(`\\.${appliedClass}\\s*\\{`),
+                    `${name}'s rules are in the entry stylesheet`
+                );
+
+                for (const { file, html } of shells) {
+                    assert.match(html, /href="\/static\/js\/spa\.css"/);
+                    assert.doesNotMatch(
+                        html,
+                        new RegExp(`/${name}-\\w+\\.(js|css)`),
+                        `${file} never references ${name}'s chunk or stylesheet`
+                    );
+
+                    const manifest = JSON.parse(
+                        html.match(
+                            /window\.__ROUTE_ASSETS__ = (.*?)<\/script>/
+                        )?.[1] ?? '{}'
+                    );
+
+                    assert.ok(
+                        !Object.values(manifest)
+                            .flat()
+                            .some((asset) => asset.includes(`/${name}-`)),
+                        `${file}'s manifest never lists ${name}'s stylesheet`
+                    );
+                }
+            }
+        });
+    }
+});
+
 describe('dev server', () => {
     const stampFile = path.join(fixtureRoot, 'src/stamp.ts');
     let server;

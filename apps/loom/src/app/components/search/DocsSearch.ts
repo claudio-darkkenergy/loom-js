@@ -2,7 +2,7 @@ import { component, el, route } from '@loom-js/core';
 import { PinkModal } from '@loom-js/pink';
 import classNames from 'classnames';
 
-import styles from './search.module.css';
+import styles from './DocsSearch.module.css';
 import { docsSearchState } from '@/app/logic/activity/docs-search';
 import {
     isSearchIndexFailure,

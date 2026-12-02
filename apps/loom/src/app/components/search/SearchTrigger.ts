@@ -2,7 +2,7 @@ import { activity, component, el } from '@loom-js/core';
 import { PinkButton } from '@loom-js/pink';
 import classNames from 'classnames';
 
-import styles from './search.module.css';
+import styles from './SearchTrigger.module.css';
 import { docsSearchToggle } from '@/app/logic/activity/toggles';
 
 // The chord's label for this reader's platform. Prerendered markup can't

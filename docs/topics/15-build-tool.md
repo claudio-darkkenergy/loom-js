@@ -116,6 +116,8 @@ Each route in `routes` gets a shell at `<route>/index.html` (`/` at the root). I
 
 CSS follows the same split. A stylesheet owned by one route's modules is cut into a per-route bundle; anything shared stays in the entry stylesheet. Each prod shell links its own route's CSS, and the inlined `window.__ROUTE_ASSETS__` manifest lists every route's bundles for [`createRoutes`](/docs/routing) to load on navigation.
 
+Only route CSS is split. CSS reached through any other `import()` (a lazily loaded component, a module a route page imports lazily) ships in the entry stylesheet, in dev and production alike, so its rules are there at first paint and the component mounts styled with no stylesheet request. Those lazy chunks themselves are never script-tagged by a shell; they load when their `import()` runs.
+
 ### HTML
 
 The default shell is a `<head>` with the title, charset and viewport metas, your `html.head` markup, the stylesheets, the route-assets manifest and the scripts, then a `<body>` carrying a `<noscript>` notice, the app-root slot and the state-script slot. Three fields adjust it without replacing it: `title(scope)` per shell, `head(args)` for extra markup at the top of the head, `bodyClass` for a class the prerendered markup needs before the boot runs. `template(args)` replaces the whole thing — it receives the plugin's template args (the classified chunks, the route CSS, the manifest) and must keep both slots, `appRootSlot` and `stateScriptSlot` from `@loom-js/core`, or the prerender phase refuses the shell.
