@@ -1,5 +1,11 @@
 # @loom-js/pink
 
+## 0.10.6
+
+### Patch Changes
+
+- 3572c8f: `@loom-js/core` is now only a peer dependency of pink (`>=0.6.0 <1.0.0`), no longer also a regular dependency. Pink stops getting a version bump with every core release; it bumps only when core moves outside the peer range. npm and pnpm install the peer automatically.
+
 ## 0.10.5
 
 ### Patch Changes
