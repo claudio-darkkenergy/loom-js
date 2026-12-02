@@ -95,6 +95,8 @@ Async transforms can overlap — a second `update()` can dispatch before the fir
 
 In every mode a rejected run releases its turn, and superseded runs stay settlement-tracked — `settled()` (and so `renderToString` / `hydrate`) waits for them to actually settle, which is why wiring `signal` matters: an aborted fetch settles immediately instead of holding the swap open. One boundary to know: the gate covers only the run's own `update` — writes a transform makes to *other* activities (a fan-out pipeline feeding siblings) are ordinary calls core cannot attribute to the run, so guard them the same way: check `signal.aborted` after each `await` before writing elsewhere.
 
+A rejection from a live run is also reported with `console.error`, debug or not, naming the activity and the reason, and the value keeps its last commit. When the UI should show the failure, catch inside the transform and commit an error state. A superseded or timed-out run's rejection stays quiet, since an aborted fetch is the expected result of retiring it. A transform that throws synchronously still throws out of `update()`.
+
 ## The settlement signal
 
 Every async transform run is _tracked_: the promise it returns registers with a per-window signal, and `settled()` — importable from core — resolves once nothing tracked is pending, confirmed by one macrotask of continued quiet, so chained work (a route page whose import then dispatches a fetch) is awaited to quiescence. That signal is what the framework's boot and render paths gate on:
@@ -164,7 +166,7 @@ _Methods_
 
 `value()`
 
-- A getter which returns the current value, initially `initialValue`. Plain objects & arrays come back as a shallow copy, so mutating the returned value can't defeat change detection — commit changes through `update()`.
+- A getter which returns the current value, initially `initialValue`. Plain objects & arrays come back as a shallow copy, so mutating the returned value can't defeat change detection — commit changes through `update()`. A plain object is one whose prototype is `Object.prototype` (from any realm) or `null`; a null-prototype object is copied into another null-prototype object. Class instances, `Map`, `Set`, `Date` and every other value are stored and returned by reference.
 
 ### `watch`
 

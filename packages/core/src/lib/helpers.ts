@@ -18,6 +18,22 @@ export const deepDiffObject = (
 export const isObject = (value: any) =>
     value !== null && typeof value === 'object' && !Array.isArray(value);
 
+/**
+ * Whether `value` is a plain object: its prototype is `null` or some realm's
+ * `Object.prototype`. Reads only the prototype chain, so it never throws.
+ * @param value The value to classify.
+ * @returns `true` for plain objects, `false` for everything else.
+ */
+export const isPlainObject = (value: unknown): value is PlainObject => {
+    if (!isObject(value)) {
+        return false;
+    }
+
+    const prototype = Object.getPrototypeOf(value);
+
+    return prototype === null || Object.getPrototypeOf(prototype) === null;
+};
+
 export const shallowDiffArray = (oldValue: unknown[], newValue: unknown[]) =>
     oldValue.length !== newValue.length ||
     oldValue.some((value, index) => value !== newValue[index]);

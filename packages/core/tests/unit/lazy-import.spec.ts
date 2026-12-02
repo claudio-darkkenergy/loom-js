@@ -1,6 +1,12 @@
 import { expect } from '@esm-bundle/chai';
 
-import { component, lazyImport, route, watchLocation } from '../../src';
+import {
+    component,
+    lazyImport,
+    route,
+    settled,
+    watchLocation
+} from '../../src';
 import type { Component } from '../../src/types';
 import { runSetup } from '../support/run-setup';
 
@@ -114,5 +120,17 @@ describe('lazyImport', () => {
         watchLazyImport2(({ value: resource }) => {
             expect(resource as boolean | undefined).to.be.true;
         });
+    });
+
+    it('resolves an importer that returns a module namespace', async () => {
+        const namespaceImport = lazyImport(
+            'namespace-import',
+            () => import('../support/namespace-fixture')
+        );
+
+        await settled();
+
+        expect(namespaceImport.value()?.greeting).to.equal('hello');
+        expect(namespaceImport.value()?.answer).to.equal(42);
     });
 });

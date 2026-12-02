@@ -1,7 +1,7 @@
 import { expect } from '@esm-bundle/chai';
 import sinon from 'sinon';
 
-import { activity, settled } from '../../src';
+import { activity, lazyImport, settled } from '../../src';
 import { setDebug } from '../../src/config';
 import { getPendingCount } from '../../src/lib/settlement';
 
@@ -19,6 +19,10 @@ const deferred = <T = void>() => {
 };
 
 const nextMacrotask = () => new Promise((resolve) => setTimeout(resolve));
+
+// Flattens one `console.error` call's arguments for substring checks.
+const errorText = (call: sinon.SinonSpyCall) =>
+    call.args.map((arg) => String(arg)).join(' ');
 
 // Simulates signal-wired async work (the `fetch(url, { signal })` shape) —
 // rejects with an abort error as soon as the signal fires.
@@ -255,9 +259,17 @@ describe('activity transform concurrency', () => {
             await nextMacrotask();
             expect(committed).to.deep.equal([0]);
 
-            firstGate.reject(new Error('run 1 failed'));
-            await settled();
+            const errorStub = sinon.stub(globalThis.console, 'error');
+
+            try {
+                firstGate.reject(new Error('run 1 failed'));
+                await settled();
+            } finally {
+                errorStub.restore();
+            }
+
             expect(committed).to.deep.equal([0, 2]);
+            expect(errorStub.calledOnce).to.be.true;
         });
     });
 
@@ -312,24 +324,37 @@ describe('activity transform concurrency', () => {
             expect(testActivity.value()).to.equal(3);
         });
 
-        it('releases the queue when a run rejects', async () => {
+        it('reports a rejection and releases the queue', async () => {
+            const errorStub = sinon.stub(globalThis.console, 'error');
+            const runError = new Error('run A failed');
+            const starts: string[] = [];
             const testActivity = activity<string>(
                 'initial',
                 async ({ input, update }) => {
+                    starts.push(input);
+
                     if (input === 'A') {
-                        throw new Error('run A failed');
+                        throw runError;
                     }
 
                     update(input);
                 },
-                { concurrency: 'serial' }
+                { concurrency: 'serial', label: 'serial-reject' }
             );
 
-            testActivity.update('A');
-            testActivity.update('B');
-            await settled();
+            try {
+                testActivity.update('A');
+                testActivity.update('B');
+                await settled();
+            } finally {
+                errorStub.restore();
+            }
 
+            expect(starts).to.deep.equal(['A', 'B']);
             expect(testActivity.value()).to.equal('B');
+            expect(errorStub.calledOnce).to.be.true;
+            expect(errorText(errorStub.firstCall)).to.contain('serial-reject');
+            expect(errorStub.firstCall.lastArg).to.equal(runError);
         });
     });
 
@@ -580,6 +605,92 @@ describe('activity transform concurrency', () => {
             gate.resolve();
             await settled();
             expect(committed).to.deep.equal([0, -1, 3, 0]);
+        });
+    });
+
+    describe('rejection reporting', () => {
+        let errorStub: sinon.SinonStub;
+
+        beforeEach(() => {
+            errorStub = sinon.stub(globalThis.console, 'error');
+        });
+
+        afterEach(() => {
+            sinon.restore();
+        });
+
+        it('reports a failed lazy import once, naming its activity', async () => {
+            const chunkError = new Error('chunk failed to load');
+            const failingImport = lazyImport<string>('failing-import', () =>
+                Promise.reject(chunkError)
+            );
+
+            await settled();
+
+            expect(errorStub.calledOnce).to.be.true;
+            expect(errorText(errorStub.firstCall)).to.contain(
+                'lazyImport(failing-import)'
+            );
+            expect(errorText(errorStub.firstCall)).to.contain(
+                'chunk failed to load'
+            );
+            expect(errorStub.firstCall.lastArg).to.equal(chunkError);
+            expect(failingImport.value()).to.be.undefined;
+        });
+
+        it('reports a throw after an `await` once and still settles', async () => {
+            const testActivity = activity<string>(
+                'initial',
+                async ({ input, update }) => {
+                    await Promise.resolve();
+
+                    if (input === 'A') {
+                        throw new Error('transform failed');
+                    }
+
+                    update(input);
+                }
+            );
+
+            testActivity.update('A');
+            await settled();
+
+            expect(errorStub.calledOnce).to.be.true;
+            expect(errorText(errorStub.firstCall)).to.contain(
+                'commit an error state'
+            );
+            expect(testActivity.value()).to.equal('initial');
+            expect(getPendingCount()).to.equal(0);
+        });
+
+        it('stays quiet when a superseded run rejects with an AbortError', async () => {
+            const hungGate = deferred();
+            const testActivity = activity<string>(
+                'initial',
+                async ({ input, update, signal }) => {
+                    if (input === 'A') {
+                        await abortableWork(hungGate.promise, signal);
+                    }
+
+                    update(input);
+                }
+            );
+
+            testActivity.update('A');
+            testActivity.update('B');
+            await settled();
+
+            expect(testActivity.value()).to.equal('B');
+            expect(errorStub.called).to.be.false;
+        });
+
+        it('lets a synchronous throw propagate from `update()` unreported', () => {
+            const testActivity = activity<string>('initial', () => {
+                throw new Error('sync failure');
+            });
+
+            expect(() => testActivity.update('A')).to.throw('sync failure');
+            expect(errorStub.called).to.be.false;
         });
     });
 

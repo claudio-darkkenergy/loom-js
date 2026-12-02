@@ -17,6 +17,19 @@ const isThenable = (candidate: unknown): candidate is PromiseLike<unknown> =>
     (typeof candidate === 'object' || typeof candidate === 'function') &&
     typeof (candidate as PromiseLike<unknown>).then === 'function';
 
+// The rejection reason as one line of text; never throws on odd reasons.
+const describeReason = (reason: unknown): string => {
+    if (reason instanceof Error) {
+        return reason.message;
+    }
+
+    try {
+        return String(reason);
+    } catch (_conversionError) {
+        return 'a value that cannot be converted to text';
+    }
+};
+
 // One record per `update()` of a transform-bearing activity. A run is
 // retired (superseded under `'latest'`, or timed out) when its later
 // commits must be dropped; retirement aborts its signal but leaves it
@@ -154,7 +167,24 @@ export const createTransformDispatcher = <V>({
             settleRun(run);
         };
 
-        result.then(onResultSettled, onResultSettled);
+        // A live run's rejection is a real failure; a retired run's (e.g. an
+        // aborted fetch) is the expected outcome of supersession.
+        const onResultRejected = (reason: unknown) => {
+            run.retired ||
+                loomConsole.error(
+                    ...formatDiagnostic({
+                        detail: describeReason(reason),
+                        event: 'transform run rejected',
+                        remedy: 'catch inside the transform and commit an error state',
+                        scope: 'activity',
+                        subject
+                    }),
+                    reason
+                );
+            onResultSettled();
+        };
+
+        result.then(onResultSettled, onResultRejected);
 
         if (timeout !== undefined) {
             // Retire by the clock: the run counts as settled for the

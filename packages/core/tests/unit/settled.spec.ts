@@ -1,4 +1,5 @@
 import { expect } from '@esm-bundle/chai';
+import sinon from 'sinon';
 
 import { activity, settled } from '../../src';
 import { DomWindow, withWindow } from '../../src/lib/dom';
@@ -51,10 +52,17 @@ describe('settled', () => {
             throw new Error('import failed');
         });
 
-        failingActivity.update('never-lands');
-        await settled();
+        const errorStub = sinon.stub(globalThis.console, 'error');
+
+        try {
+            failingActivity.update('never-lands');
+            await settled();
+        } finally {
+            errorStub.restore();
+        }
 
         expect(failingActivity.value()).to.equal('initial');
+        expect(errorStub.calledOnce).to.be.true;
     });
 
     it('should await chained async work to quiescence', async () => {

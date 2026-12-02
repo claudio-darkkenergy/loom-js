@@ -1,5 +1,10 @@
 import type { PlainObject, ValueProp } from '../../types';
-import { isObject, shallowDiffArray, shallowDiffObject } from '../helpers';
+import {
+    isObject,
+    isPlainObject,
+    shallowDiffArray,
+    shallowDiffObject
+} from '../helpers';
 import { reactive } from '../reactive';
 
 export interface ValueStoreOptions {
@@ -17,15 +22,23 @@ export const createValueStore = <V>(
     { deep, force }: ValueStoreOptions
 ) => {
     let forceAtThisMoment = force;
-    // Shallow-clones the passed value so consumers can't mutate the stored current value and defeat
-    // change detection. Plain objects and arrays get a fresh reference; other types pass through.
-    // @TODO Also create new references for other types, i.e. Map, Set, etc.
-    const resolveCurrentValue = (value: V) =>
-        Array.isArray(value)
-            ? (value.slice() as V)
-            : isObject(value) && (value as Object).constructor.name === 'Object'
-              ? Object.assign({}, value)
-              : value;
+    // Shallow-clones arrays and plain objects so consumers can't mutate the
+    // stored value and defeat change detection; null-prototype objects stay
+    // null-prototype. @TODO Also copy Map, Set, etc.
+    const resolveCurrentValue = (value: V): V => {
+        if (Array.isArray(value)) {
+            return value.slice() as V;
+        }
+
+        if (!isPlainObject(value)) {
+            return value;
+        }
+
+        const target =
+            Object.getPrototypeOf(value) === null ? Object.create(null) : {};
+
+        return Object.assign(target, value);
+    };
     let currentValue = resolveCurrentValue(initialValue);
     const shouldUpdate = (oldValue: V, newValue: V) => {
         let valueChanged = false;

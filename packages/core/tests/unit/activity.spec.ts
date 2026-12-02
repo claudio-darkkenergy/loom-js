@@ -200,6 +200,94 @@ describe('activity', () => {
         });
     });
 
+    describe('value isolation', () => {
+        it('commits a module namespace without throwing', async () => {
+            const namespace = await import('../support/namespace-fixture');
+            const namespaceActivity = activity<unknown>(undefined);
+            const seenValues: unknown[] = [];
+
+            namespaceActivity.watch(({ value }) => seenValues.push(value));
+
+            expect(() => namespaceActivity.update(namespace)).to.not.throw();
+            expect(seenValues).to.have.length(2);
+
+            const stored = namespaceActivity.value() as typeof namespace;
+
+            expect(stored.greeting).to.equal('hello');
+            expect(stored.answer).to.equal(42);
+        });
+
+        it('copies a null-prototype dictionary into a null-prototype object', () => {
+            const dictionary = Object.assign(Object.create(null), {
+                alpha: 1,
+                beta: 2
+            }) as Record<string, number>;
+            const dictionaryActivity = activity<Record<string, number>>({});
+
+            dictionaryActivity.update(dictionary);
+
+            const stored = dictionaryActivity.value();
+
+            expect(stored).to.not.equal(dictionary);
+            expect(Object.getPrototypeOf(stored)).to.equal(null);
+            expect({ ...stored }).to.deep.equal({ alpha: 1, beta: 2 });
+        });
+
+        it('copies a plain object with an own `constructor` property', () => {
+            const withConstructor = { constructor: 'custom', count: 1 };
+            const plainActivity = activity<typeof withConstructor>({
+                constructor: 'initial',
+                count: 0
+            });
+
+            plainActivity.update(withConstructor);
+            withConstructor.count = 99;
+
+            expect(plainActivity.value().count).to.equal(1);
+            expect(plainActivity.value()).to.not.equal(withConstructor);
+        });
+
+        it('keeps a class instance by reference', () => {
+            class Point {
+                constructor(public x: number) {}
+            }
+            const point = new Point(1);
+            const pointActivity = activity<Point | null>(null);
+
+            pointActivity.update(point);
+
+            expect(pointActivity.value()).to.equal(point);
+        });
+
+        it('copies a plain object from another realm', () => {
+            const iframe = document.createElement('iframe');
+
+            document.body.appendChild(iframe);
+
+            try {
+                const RealmObject = (
+                    iframe.contentWindow as unknown as {
+                        Object: ObjectConstructor;
+                    }
+                ).Object;
+                const foreign = Object.assign(new RealmObject(), {
+                    count: 1
+                }) as { count: number };
+                const realmActivity = activity<{ count: number }>({
+                    count: 0
+                });
+
+                realmActivity.update(foreign);
+                foreign.count = 99;
+
+                expect(realmActivity.value()).to.not.equal(foreign);
+                expect(realmActivity.value().count).to.equal(1);
+            } finally {
+                iframe.remove();
+            }
+        });
+    });
+
     it('watch()', () => {
         const initValue = 'hello';
         const updateValue = 'world';

@@ -35,6 +35,8 @@ export const Dashboard = component(
 );
 ```
 
+Resolving the export inside the importer, as above, gives the activity the component's own type. An importer that resolves the whole module namespace works too: the value is then an object holding the module's exports. If the importer rejects, for example when a chunk fails to load, the failure is reported with `console.error` naming `lazyImport(<key>)`, and the value stays `undefined`.
+
 When the imported thing is renderable content, `lazyContent` trims the ceremony — the name says what resolves.
 
 ## lazyContent
