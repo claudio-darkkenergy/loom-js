@@ -16,6 +16,6 @@
 
 ## 4. Docs and hygiene
 
-- [ ] 4.1 `docs/topics/15-build-tool.md`: after the route-CSS paragraph, say that only route CSS is split and CSS reached through any other `import()` rides the entry stylesheet, present at first paint; push with `docs/contentful-sync/` and publish the entry
+- [x] 4.1 `docs/topics/15-build-tool.md`: after the route-CSS paragraph, say that only route CSS is split and CSS reached through any other `import()` rides the entry stylesheet, present at first paint; push with `docs/contentful-sync/` and publish the entry
 - [x] 4.2 Update `.claude/skills/skill-config.md` if it lists the build fixture or test layout
 - [x] 4.3 `pnpm format:check`; `pnpm -F @loom-js/build -F @loom-js/loom test-ci`; type-check the plugin, build and loom; pause for IDE diff review before commit
