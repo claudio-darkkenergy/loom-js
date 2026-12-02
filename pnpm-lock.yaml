@@ -817,9 +817,6 @@ importers:
 
   packages/pink:
     dependencies:
-      '@loom-js/core':
-        specifier: workspace:*
-        version: link:../core
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
@@ -827,6 +824,9 @@ importers:
       '@chromatic-com/storybook':
         specifier: ^5.3.1
         version: 5.3.1(storybook@10.6.0(@types/react@19.3.0)(prettier@3.9.6)(react@19.3.0))
+      '@loom-js/core':
+        specifier: workspace:*
+        version: link:../core
       '@loom-js/storybook':
         specifier: workspace:*
         version: link:../../lib/storybook
