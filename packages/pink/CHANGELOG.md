@@ -1,5 +1,12 @@
 # @loom-js/pink
 
+## 0.10.5
+
+### Patch Changes
+
+- Updated dependencies [e7ddb1c]
+  - @loom-js/core@0.22.3
+
 ## 0.10.4
 
 ### Patch Changes
