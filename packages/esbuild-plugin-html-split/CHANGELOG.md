@@ -1,5 +1,11 @@
 # @loom-js/esbuild-plugin-html-split
 
+## 0.1.1
+
+### Patch Changes
+
+- 0a5b16d: Two-pass builds (`twoPassCss`) no longer script-tag lazily imported chunks in every shell. The plugin read pass two's outputs against pass one's dynamic-import edges, so a lazy chunk that pass two renamed (for example because its CSS-module class names changed) fell into `common.js` and was fetched and run eagerly. Classification now uses the edges of the output set it classifies.
+
 ## 0.1.0
 
 ### Minor Changes
