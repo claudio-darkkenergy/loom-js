@@ -58,6 +58,25 @@ export default [
         ],
         output: { file: 'dist/dev-worker.mjs', format: 'es', sourcemap: true }
     },
+    // The server handler's runtime, bundled into each app's
+    // `server/handler.js` from beside the main bundle.
+    {
+        external: [/^node:/, /^@loom-js\//, 'linkedom'],
+        input: './src/handler-runtime.ts',
+        plugins: [
+            typescriptRollupPlugin({
+                tsconfig: './tsconfig.json'
+            }),
+            terser({
+                keep_fnames: true
+            })
+        ],
+        output: {
+            file: 'dist/handler-runtime.mjs',
+            format: 'es',
+            sourcemap: true
+        }
+    },
     // Consolidates all the type definition files into one, then deletes
     // the typings folder.
     {

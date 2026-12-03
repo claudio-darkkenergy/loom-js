@@ -274,6 +274,22 @@ describe('production build', () => {
             /^production stamp one/
         );
 
+        // All static: the manifest is written, no server handler is.
+        const manifest = JSON.parse(await read(outDir, 'server/manifest.json'));
+
+        assert.deepEqual(
+            Object.values(manifest.routes).map(({ mode, source }) => [
+                mode,
+                source
+            ]),
+            [
+                ['static', 'auto'],
+                ['static', 'auto'],
+                ['static', 'auto']
+            ]
+        );
+        assert.ok(!(await exists(path.join(outDir, 'server/handler.js'))));
+
         // Re-running the phase alone reproduces the same output.
         await rm(path.join(outDir, 'artifacts.txt'));
         await prerender(resolved);

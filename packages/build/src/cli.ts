@@ -1,12 +1,22 @@
-// The `loom` command: `build`, `dev` and `prerender` over `loom.config.*`.
+// The `loom` command: `build`, `dev`, `prerender` and `serve` over
+// `loom.config.*`.
 import { build } from './build';
 import { dev } from './dev';
 import { loadConfig } from './load-config';
 import { prerender } from './prerender';
 import { resolveConfig, resolveMode } from './resolve-config';
+import { serve } from './serve';
 import { parseArgs } from 'node:util';
 
-const USAGE = `Usage: loom <build|dev|prerender> [options]
+const USAGE = `Usage: loom <build|dev|prerender|serve> [options]
+
+Commands:
+  build             Bundle, emit shells and prerender (production by default)
+  dev               Watch, rebuild and serve with live reload
+  prerender         Re-run the prerender phase against an existing build
+  serve             Serve an existing build as a reference CDN: files, the
+                    server handler (reactive responses cached until a
+                    content change purges them), then the root shell
 
 Options:
   --config <file>   Config file (default: loom.config.{ts,mts,js,mjs} in cwd)
@@ -21,7 +31,8 @@ Options:
 const COMMANDS = {
     build,
     dev,
-    prerender
+    prerender,
+    serve
 } as const;
 
 type Command = keyof typeof COMMANDS;
@@ -76,5 +87,7 @@ export const cli = async (
 
     await (command === 'dev'
         ? dev(resolved, { prerender: values.prerender })
-        : COMMANDS[command](resolved));
+        : command === 'serve'
+          ? serve(resolved)
+          : COMMANDS[command](resolved));
 };

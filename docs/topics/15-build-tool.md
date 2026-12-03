@@ -68,6 +68,7 @@ hydrate({ app: App(), root: document.getElementById(APP_ROOT_ID) ?? undefined })
 | `loom build` | Wipes `outDir`, bundles, emits the shells and copies. In production mode, runs the prerender phase when one is configured. |
 | `loom dev` | Development mode: watch and serve with SPA fallback. Runs `setup` and `artifacts` on start and after every rebuild; renders routes only with `--prerender`. |
 | `loom prerender` | Re-runs only the prerender phase against the current `outDir` — iterate on hooks without a full rebuild. |
+| `loom serve` | Serves an existing build the way a CDN would: files first, then the server handler, then the root shell. Caches reactive pages and purges them on content changes (see [Content changes](#content-changes)). |
 
 Flags: `--mode development|production`, `--outDir <dir>` (also the `LOOM_BUILD_DIR` environment variable), `--config <file>`, and for `loom dev` only, `--prerender` (see [In dev](#in-dev)).
 
@@ -138,11 +139,11 @@ The default shell is a `<head>` with the title, charset and viewport metas, your
 
 Configure `prerender` and a production `loom build` renders routes to static HTML with their dehydrated state embedded, so the client boots primed and flash-free. `loom prerender` runs only this phase against an existing `outDir`. A development build and `loom dev` load the same bundle to run `setup` and `artifacts`, but render routes only when you ask (see [In dev](#in-dev)).
 
-The phase has two halves. Yours is a **prerender entry** — a module built as `static/js/prerender` in the same bundle as the client, so CSS-module class names and the core instance match the shipped app (no shell ever loads it). It must export one function, `prerenderRoute(url, window)`, which is the [`renderToString`](/docs/server-rendering) + [`dehydrate`](/docs/dehydrated-state) pair from those topics; anything else it exports is for your hooks:
+The phase has two halves. Yours is a **prerender entry** — a module built as `static/js/prerender` in the same bundle as the client, so CSS-module class names and the core instance match the shipped app (no shell ever loads it). It must export one function, `prerenderRoute(url, window, request)`, which calls [`renderPage`](/docs/server-rendering#renderpage) and returns its markup, [dehydrated state](/docs/dehydrated-state) and dependencies. Anything else it exports is for your hooks:
 
 ```ts
 // src/prerender.entry.ts
-import { dehydrate, renderToString, serializeState } from '@loom-js/core/server';
+import { renderPage } from '@loom-js/core/server';
 
 import { App } from './app';
 import { setApiToken } from './data';
@@ -154,12 +155,11 @@ export const configureTransport = (token: string) => setApiToken(token);
 export const listPages = async (): Promise<string[]> => fetchPageSlugs();
 
 // The one required export.
-export const prerenderRoute = async (url: string, window: object) => {
-    const html = await renderToString(App(), { url, window });
-
-    return { html, state: serializeState(dehydrate(window)) };
-};
+export const prerenderRoute = (url: string, window: object, request: Request) =>
+    renderPage(App(), { request, url, window });
 ```
+
+A `prerenderRoute` that returns only `{ html, state }` still works. Its routes count as depending on nothing, so they're always `static`.
 
 The tool's half is the pipeline, steered by hooks in the config. Each hook receives the bundle — the entry's exports — so type it to keep the hooks honest:
 
@@ -203,11 +203,12 @@ export default defineConfig<Bundle>({
 
 What the pipeline does with them:
 
-1. Imports the bundle from `outDir` and checks for `prerenderRoute`.
-2. Runs `setup`, then `routes`.
+1. Imports the bundle from `outDir`, checks for `prerenderRoute`, and checks each `changeSources` name.
+2. Runs `setup`, then `routes`. Routes set to `client` are dropped here.
 3. Preserves the pristine shells: the root shell is copied to `shell.html` (the SPA fallback a host rewrites unknown paths to), and a section's shell beside its own `index.html` when that section route is itself rendered. Font preloads go into the shells here.
-4. Renders each route against a fresh DOM window into the shell of its longest configured route prefix — `/docs/a` uses the `/docs` shell. The output is sanity-checked (markup present, state parses), `validate` runs, `meta` rewrites the head, then `injectPrerender` fills the two slots and `<route>/index.html` is written.
-5. Runs `artifacts`.
+4. Renders each route against a fresh DOM window into the shell of its longest configured route prefix — `/docs/a` uses the `/docs` shell. The output is sanity-checked (markup present, state parses), the route's [render mode](#render-modes) is selected, and `validate` runs. For a `static` route, `meta` rewrites the head, `injectPrerender` fills the two slots and `<route>/index.html` is written. Other modes write no public file.
+5. Writes `server/manifest.json`, and `server/handler.js` when a route or rule renders on request.
+6. Runs `artifacts`.
 
 Anything a hook throws fails the build. A route whose data never lands is not an error on its own — `renderToString` serializes what has settled and warns — so `validate` is where you turn "the title must be in the markup" or "this key must be in the state" into a failed build rather than a shipped skeleton. The result is the page shape [Client Hydration](/docs/hydration) expects: markup in the app root, state in the script slot, and a boot that primes then hydrates.
 
@@ -228,6 +229,109 @@ Which hooks run where:
 
 In dev, a hook that throws prints a `[loom dev]` warning naming the hook and keeps the server running. Files from the last good run stay in place until a run succeeds. `loom build` and `loom prerender` still fail on the same error.
 
+## Render modes
+
+Every path a build serves has one of four render modes:
+
+| Mode | Rendered | Served |
+| --- | --- | --- |
+| `static` | At build time | As a file until the next deploy |
+| `reactive` | On request, without the visitor's headers or cookies | From the CDN until a resource it read changes |
+| `server` | On every request | Never shared |
+| `client` | In the browser | The empty shell |
+
+By default the build picks each route's mode from what its render read. Every route `prerender.routes` returns is rendered once without request headers or cookies (the probe), and:
+
+- If it read the visit (a `visit()` header, cookie or query string, or a route's `searchParams`), it's `server`. One file or one cache entry can't vary by visitor.
+- Otherwise, if it read resources and the prerender entry exports at least one content source in `changeSources`, it's `reactive`.
+- Otherwise it's `static`, as every route was before render modes existed.
+
+The build never picks `client` for an enumerated route. A probe that throws fails the build, just as a prerender failure does.
+
+`render` in the config sets modes yourself:
+
+```ts
+export default defineConfig({
+    // …
+    render: {
+        mode: 'auto', // default; or one of the four modes for every route without a rule
+        routes: {
+            '/docs/*': 'reactive',
+            '/account/*': 'server',
+            '/editor': 'client'
+        }
+    }
+});
+```
+
+A pattern is an exact path, or a prefix ending in `/*` that covers the prefix and everything below it. The longest matching pattern wins. A `server` or `reactive` pattern also covers paths `prerender.routes` doesn't return, such as a docs topic published after the build. Any other path that isn't enumerated gets the shell fallback.
+
+An explicit mode is checked against the probe. A `static` or `reactive` route whose probe read the visit fails the build, naming the route, each read and the component that made it, because its output would be shared between visitors. An explicit `server` is always accepted, and an explicit `client` route is never rendered.
+
+The build prints one line per route and per rule:
+
+```
+> / → static (reads no visit input or resources) -> index.html
+> /docs/a → reactive (reads page:a, nav:docs)
+> /account → server (reads cookie:session in AccountMenu)
+> /docs/* → reactive (rule)
+```
+
+A reactive route that read no resources is flagged, since nothing but a deploy will refresh it. The same information goes to `server/manifest.json`: each route and pattern with its mode, whether it was `auto` or `explicit`, its shell, and its visit and resource dependencies. Visit values never appear in either, only names.
+
+Component names in reasons come from each component's display name: its `name` option, or its binding name when [devtools](#devtools) wiring is active. An unnamed component reads as `Anonymous`.
+
+### The server handler
+
+When any route or rule is `server` or `reactive`, the build emits `server/handler.js`, an ES module whose default export has `fetch(request)`. It bundles the prerender entry, your config's `setup` and `meta` hooks, the shells, the manifest and linkedom, so it needs no `node_modules` at runtime. It runs `setup` once before its first render.
+
+The handler answers only `server` and `reactive` paths and `/_loom/changes/<source>`. Everything else is a 404, so your host serves static files and the shell fallback itself. Reactive routes are never written as files, because a host serves files before functions.
+
+| Response | `Cache-Control` |
+| --- | --- |
+| `server` | `private, no-store` |
+| `reactive` | `public, max-age=0, s-maxage=31536000`, plus `Cache-Tag` |
+| A render that throws (500) | `no-store` |
+
+A `server` render gets the visitor's request. A `reactive` render gets the URL only, so nothing about one visitor ends up in a page the CDN shares. If a reactive render records a visit read anyway (on a path no probe covered, for example), the response is served `no-store` and the read is logged, so you can make that route `server`.
+
+## Content changes
+
+A reactive page stays cached until the data it read changes. There are no timers. Your prerender entry exports `changeSources`, one function per content source, and each turns that source's own event (a CMS webhook, say) into the resource keys it changed:
+
+```ts
+// src/prerender.entry.ts
+export const changeSources = {
+    contentful: async (request: Request) => {
+        const entry = await request.json();
+
+        return [`page:${entry.fields.slug['en-US']}`, 'nav:docs'];
+    },
+    shopify: async (request: Request) => [`product:${(await request.json()).id}`]
+};
+```
+
+Names must match `[a-z0-9-]+`. The handler serves each source at `POST /_loom/changes/<name>`, and only when that source's secret is set in the environment: `LOOM_CHANGES_SECRET_<NAME>`, uppercased with `-` as `_` (`LOOM_CHANGES_SECRET_CONTENTFUL`). Without it the endpoint is a 404. A request without `Authorization: Bearer <secret>` gets a 401 before your function runs. Each source has its own secret, so a leak at one vendor exposes only that endpoint, and you rotate one webhook at a time. Put the secret in the host's runtime environment, never in `define`: it must not end up in the bundle.
+
+An authorized request returns:
+
+```json
+{
+    "source": "contentful",
+    "keys": ["page:a", "nav:docs"],
+    "tags": ["loom-…", "loom-ns-…"],
+    "routes": ["/docs/a", "/docs/b"]
+}
+```
+
+`tags` is what to purge at the CDN, and `routes` lists the enumerated routes that read a changed key at build time. The handler purges nothing itself, because purging is a call to your host's API. A host adapter wraps the endpoint, or a webhook relay calls it and then the host. A function that throws returns a 500 and reports nothing.
+
+Each reactive response's `Cache-Tag` comes from its own render: one tag per resource key it read, plus one tag per build. Tags are hashes of the keys, so the same key has the same tag in every build and from every source. A page that reads `page:a` and `product:7` is purged by either source. Above 64 keys, a response tags key namespaces instead (the part before the first `:`), and a change reports each key's namespace tag too.
+
+Map events to keys generously. A source that reports too few keys leaves pages stale until the next deploy. Publishing a new docs topic changes the listing every docs page reads through its nav, so every docs page is purged, which is correct.
+
+`loom serve` runs the whole loop locally. It serves files, then the handler, then the root shell, caches reactive responses in memory by path, and purges the ones whose tags an authorized changes response reports. Point a test webhook at it, publish, and watch exactly the affected pages render again.
+
 ## TypeScript
 
 Built in. The app's sources, the prerender entry and `loom.config.ts` itself are TypeScript with no loader step: esbuild transpiles them, and `paths` aliases resolve from the nearest `tsconfig.json`. Transpile only, though — nothing here type-checks. Keep `tsc --noEmit` as a separate script, include `loom.config.ts` in the tsconfig's `include` so it is checked too, and note that the package's typings reference `@types/node`, so `process.env` in the config needs no extra setup.
@@ -245,7 +349,7 @@ const resolved = await resolveConfig(config, { configFile: file, mode: 'producti
 await build(resolved);
 ```
 
-`dev(resolved, { prerender })` starts the dev server and returns `refresh()` and `stop()`; it needs `configFile` to run the prerender hooks, because each run reloads the config; `prerender(resolved)` runs the phase alone; `createBuildOptions(resolved)` returns the final esbuild options for a build that drives esbuild itself.
+`dev(resolved, { prerender })` starts the dev server and returns `refresh()` and `stop()`; `serve(resolved, { port })` serves a build and returns its `port` and `stop()`; it needs `configFile` to run the prerender hooks, because each run reloads the config; `prerender(resolved)` runs the phase alone; `createBuildOptions(resolved)` returns the final esbuild options for a build that drives esbuild itself.
 
 ## Raw esbuild and other bundlers
 

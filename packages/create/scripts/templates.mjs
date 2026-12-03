@@ -83,7 +83,12 @@ export const buildTemplates = async ({
         for (const language of ['ts', 'js']) {
             const tree = path.join(outDirectory, formatter.id, language);
 
-            await cp(sourceDirectory, tree, { recursive: true });
+            // The root tsconfig only type-checks the layers in this repo.
+            await cp(sourceDirectory, tree, {
+                filter: (source) =>
+                    source !== path.join(sourceDirectory, 'tsconfig.json'),
+                recursive: true
+            });
 
             if (language === 'js') {
                 await stripTypes(tree);

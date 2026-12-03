@@ -1,0 +1,26 @@
+// Editor and type-check only: the layers overlaid as one scaffolded app.
+// Scaffolds copy layer directories, and the template build skips this file.
+{
+    "compilerOptions": {
+        "esModuleInterop": true,
+        "isolatedModules": true,
+        "lib": ["ES2022", "DOM", "DOM.Iterable"],
+        "module": "ESNext",
+        "moduleDetection": "force",
+        "moduleResolution": "Bundler",
+        "noEmit": true,
+        "noUncheckedIndexedAccess": true,
+        "paths": { "@app/*": ["./base/src/*", "./ui/pink/src/*"] },
+        "resolveJsonModule": true,
+        "rootDirs": [
+            "./base/src",
+            "./server/src",
+            "./tailwind/src",
+            "./ui/pink/src"
+        ],
+        "skipLibCheck": true,
+        "strict": true,
+        "target": "ES2022"
+    },
+    "include": ["*/src", "ui/*/src"]
+}

@@ -9,9 +9,13 @@ import type {
     PrerenderBundle,
     PrerenderOptions,
     PrerenderOutput,
+    RenderDependencies,
     ResolvedConfig
 } from './config';
+import { createManifest, needsHandler, writeManifest } from './manifest';
+import { type ModeSelection, explicitModeOf, selectMode } from './render-modes';
 import { applyRouteMeta } from './route-meta';
+import { emitHandler, HANDLER_FILE } from './server-handler';
 import { PRERENDER_ENTRY_NAME } from './template';
 import {
     access,
@@ -19,6 +23,7 @@ import {
     mkdir,
     readdir,
     readFile,
+    rm,
     writeFile
 } from 'node:fs/promises';
 import path from 'node:path';
@@ -97,7 +102,16 @@ const injectFontPreloads = (shellHtml: string, fontFiles: string[]) => {
     return shellHtml.replace(anchor, () => preloads.concat(anchor));
 };
 
-/** Imports the prerender bundle from `outDir` and checks its one required export. */
+// Source names become URL segments and env var suffixes.
+const SOURCE_NAME = /^[a-z0-9-]+$/;
+
+const NO_DEPENDENCIES: RenderDependencies = { resources: [], visit: [] };
+
+/** The content source names a bundle exports. */
+export const changeSourceNamesOf = (bundle: PrerenderBundle) =>
+    Object.keys(bundle.changeSources ?? {});
+
+/** Imports the prerender bundle from `outDir` and checks its exports. */
 export const loadBundle = async (outDir: string): Promise<PrerenderBundle> => {
     const bundlePath = path.join(outDir, `${PRERENDER_ENTRY_NAME}.js`);
 
@@ -113,7 +127,17 @@ export const loadBundle = async (outDir: string): Promise<PrerenderBundle> => {
 
     if (typeof bundle.prerenderRoute !== 'function') {
         throw new Error(
-            '[prerender] the prerender entry must export `prerenderRoute(url, window)`.'
+            '[prerender] the prerender entry must export `prerenderRoute(url, window, request)`.'
+        );
+    }
+
+    const invalidSources = changeSourceNamesOf(
+        bundle as PrerenderBundle
+    ).filter((name) => !SOURCE_NAME.test(name));
+
+    if (invalidSources.length) {
+        throw new Error(
+            `[prerender] changeSources ${invalidSources.map((name) => `"${name}"`).join(', ')} must match [a-z0-9-]+ (the name is a URL segment and an env var suffix).`
         );
     }
 
@@ -166,22 +190,59 @@ export const runSetup = async (
     await hooksOf(config).setup?.(bundle);
 };
 
+/** One rendered route: its selection, its shell and what it read. */
+export interface RenderedRoute extends ModeSelection {
+    dependencies: RenderDependencies;
+    route: string;
+    /** The configured route whose shell it renders into. */
+    shell: string;
+}
+
+const reportLine = (
+    route: string,
+    { mode, reason, source }: ModeSelection,
+    dependencies: RenderDependencies,
+    written?: string
+) => {
+    const unpurgeable =
+        mode === 'reactive' && !dependencies.resources.length
+            ? ' — reads no resources, so only a deploy refreshes it'
+            : '';
+
+    return `> ${route} → ${mode} (${source === 'auto' ? reason : `explicit: ${reason}`})${unpurgeable}${written ? ` -> ${written}` : ''}`;
+};
+
 /**
- * Preserves the pristine shells, renders every enumerated route into its
- * section's shell, and writes one `index.html` per route. Re-runnable.
- * Returns the number of routes rendered.
+ * Preserves the pristine shells, renders every enumerated route that isn't
+ * `client` into its section's shell, and selects its render mode. A
+ * production run writes `index.html` only for `static` routes; a development
+ * run writes every rendered route. Re-runnable.
+ * @returns Each rendered route, in enumeration order.
  */
 export const renderRoutes = async (
     config: ResolvedConfig,
     bundle: PrerenderBundle,
     onStep: StepTracker = () => {}
-) => {
+): Promise<RenderedRoute[]> => {
     const hooks = hooksOf(config);
     const { outDir, routes: configuredRoutes } = config;
+    const isProduction = config.mode === 'production';
+    const hasChangeSources = changeSourceNamesOf(bundle).length > 0;
 
     onStep('routes');
 
-    const routes = await hooks.routes(bundle);
+    const enumerated = await hooks.routes(bundle);
+    // Explicit client routes are never rendered: the shell fallback serves
+    // them.
+    const routes = enumerated.filter(
+        (route) => explicitModeOf(route, config.render)?.mode !== 'client'
+    );
+
+    enumerated
+        .filter((route) => !routes.includes(route))
+        .forEach((route) =>
+            console.info(`> ${route} → client (explicit: never rendered)`)
+        );
     const shellRoutes = new Set(
         routes.map((route) => shellRouteOf(route, configuredRoutes))
     );
@@ -229,27 +290,53 @@ export const renderRoutes = async (
         }
     }
 
+    const rendered: RenderedRoute[] = [];
+
     for (const route of routes) {
-        const shellHtml = shells.get(shellRouteOf(route, configuredRoutes));
+        const shellRoute = shellRouteOf(route, configuredRoutes);
+        const shellHtml = shells.get(shellRoute);
+        const url = `${ORIGIN}${route}`;
 
         onStep('render');
 
+        // The probe: an anonymous request, so a per-visit read shows up as a
+        // dependency rather than as one visitor's data.
         const output = await bundle.prerenderRoute(
-            `${ORIGIN}${route}`,
-            freshWindow()
+            url,
+            freshWindow(),
+            new Request(url)
         );
+        const dependencies = output.dependencies ?? NO_DEPENDENCIES;
 
         checkOutput(route, output);
+
+        const selection = selectMode(
+            route,
+            dependencies,
+            config.render,
+            hasChangeSources
+        );
+
+        rendered.push({ ...selection, dependencies, route, shell: shellRoute });
         onStep('validate');
         await hooks.validate?.(route, output, bundle);
+
+        const outPath = routeOutputPath(outDir, route);
+
+        // A request-rendered route must never be a public file: hosts serve
+        // files before functions.
+        if (isProduction && selection.mode !== 'static') {
+            await rm(outPath, { force: true });
+            console.info(reportLine(route, selection, dependencies));
+            continue;
+        }
+
         onStep('meta');
 
         const routeMeta = await hooks.meta?.(route, output, bundle);
         const routeShell = routeMeta
             ? applyRouteMeta(shellHtml as string, routeMeta)
             : (shellHtml as string);
-
-        const outPath = routeOutputPath(outDir, route);
 
         await mkdir(path.dirname(outPath), { recursive: true });
         await writeFile(
@@ -260,11 +347,16 @@ export const renderRoutes = async (
             })
         );
         console.info(
-            `> prerendered ${route} -> ${path.relative(outDir, outPath)}`
+            reportLine(
+                route,
+                selection,
+                dependencies,
+                path.relative(outDir, outPath)
+            )
         );
     }
 
-    return routes.length;
+    return rendered;
 };
 
 /** Runs `prerender.artifacts`, handing it the bundle's build mode. */
@@ -291,10 +383,39 @@ export const prerender = async (config: ResolvedConfig) => {
 
     await runSetup(config, bundle);
 
-    const routeCount = await renderRoutes(config, bundle);
+    const rendered = await renderRoutes(config, bundle);
 
+    config.mode === 'production' &&
+        (await writeServerOutput(config, bundle, rendered));
     await runArtifacts(config, bundle);
-    console.info(`> prerender complete: ${routeCount} route(s).`);
+    console.info(`> prerender complete: ${rendered.length} route(s).`);
+};
+
+/**
+ * Writes `server/manifest.json` and, when a route or pattern renders on
+ * request, `server/handler.js`.
+ */
+export const writeServerOutput = async (
+    config: ResolvedConfig,
+    bundle: PrerenderBundle,
+    rendered: RenderedRoute[]
+) => {
+    const manifest = createManifest(
+        rendered,
+        config,
+        changeSourceNamesOf(bundle),
+        (route) => shellRouteOf(route, config.routes)
+    );
+
+    Object.entries(manifest.patterns).forEach(([pattern, { mode }]) =>
+        console.info(`> ${pattern} → ${mode} (rule)`)
+    );
+    await writeManifest(config.outDir, manifest);
+
+    // A re-run must not leave a handler from an earlier selection behind.
+    await rm(path.join(config.outDir, HANDLER_FILE), { force: true });
+
+    needsHandler(manifest) && (await emitHandler(config, manifest));
 };
 
 export type { PrerenderOptions };

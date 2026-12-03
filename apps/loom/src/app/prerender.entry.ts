@@ -6,11 +6,7 @@ import {
     inlineToMarkdown,
     nodeToText
 } from '@loom-js/contentful';
-import {
-    dehydrate,
-    renderToString,
-    serializeState
-} from '@loom-js/core/server';
+import { renderPage } from '@loom-js/core/server';
 
 import type { SearchEntry } from '../../project/client/search-index.mjs';
 import { App } from './app';
@@ -217,7 +213,7 @@ export const docsTopicSearchEntries = async (
 // The server entry's d.ts duplicates core's shared types, so the same
 // runtime `ContextFunction` fails to type-check across the two bundles —
 // cast at this one boundary until the type rollup is unified.
-type ServerRenderable = Parameters<typeof renderToString>[0];
+type ServerRenderable = Parameters<typeof renderPage>[0];
 
 /**
  * Builds the resource-cache key for a docs topic — the key the prerender
@@ -227,17 +223,15 @@ export const docsContentResourceKey = (topicSlug: string) =>
     pageContentResourceKey(DOCS_PAGE_SLUG, topicSlug);
 
 /**
- * Renders one route and captures its dehydrated state. Reusable on its own:
- * a future on-demand (ISR) function can call it with its own window.
+ * Renders one route: its markup, dehydrated state and what it read. The
+ * build picks each route's render mode from the dependencies.
  */
-export const prerenderRoute = async (url: string, window: object) => {
-    const html = await renderToString(App() as unknown as ServerRenderable, {
+export const prerenderRoute = (url: string, window: object, request: Request) =>
+    renderPage(App() as unknown as ServerRenderable, {
         // Build-time Contentful calls get extra slack; the runner's output
         // validation catches a route that still couldn't settle.
         maxWait: 15000,
+        request,
         url,
         window
     });
-
-    return { html, state: serializeState(dehydrate(window)) };
-};

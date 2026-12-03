@@ -54,7 +54,7 @@ export const runDevPrerender = async ({
         await runSetup(resolved, bundle);
 
         const routeCount = withRoutes
-            ? await renderRoutes(resolved, bundle, onStep)
+            ? (await renderRoutes(resolved, bundle, onStep)).length
             : 0;
 
         onStep('artifacts');

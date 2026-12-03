@@ -38,23 +38,82 @@ export interface ServerOptions {
 }
 
 /**
+ * How a path is served. `static`: rendered at build, served as a file until
+ * the next deploy. `reactive`: rendered on request without the visitor's
+ * headers or cookies, cached at the CDN and purged when a resource it read
+ * changes. `server`: rendered on every request, never shared. `client`: the
+ * empty shell, rendered in the browser.
+ */
+export type RenderMode = 'static' | 'reactive' | 'server' | 'client';
+
+export interface RenderOptions {
+    /**
+     * The mode for every enumerated route without a matching rule. `'auto'`
+     * (default) picks one from what the route's probe render read.
+     */
+    mode?: 'auto' | RenderMode;
+    /**
+     * Modes by path pattern: an exact path, or a prefix ending in `/*`. The
+     * longest matching pattern wins. A `server` or `reactive` pattern also
+     * covers paths `prerender.routes` doesn't return.
+     */
+    routes?: Record<string, RenderMode>;
+}
+
+/** A visit read a render recorded: `header:<name>`, `cookie:<name>` or `search`. */
+export interface VisitDependency {
+    component?: string;
+    name: string;
+}
+
+/** A resource key a render recorded. */
+export interface ResourceDependency {
+    component?: string;
+    key: string;
+}
+
+/** What a route's render read, as `renderPage` returns it. */
+export interface RenderDependencies {
+    resources: ResourceDependency[];
+    visit: VisitDependency[];
+}
+
+/**
+ * Resolves the resource keys one content event changed, from that source's
+ * own request (a CMS webhook, for example). Runs in the server handler.
+ */
+export type ChangeSource = (request: Request) => string[] | Promise<string[]>;
+
+/**
  * The prerender bundle's exports, as loaded from `outDir`. Only
  * `prerenderRoute` is required; the rest is whatever the entry exports, for
  * the hooks to use.
  */
 export interface PrerenderBundle {
+    /**
+     * Renders one route. `request` is the request the page is rendered for:
+     * anonymous (URL only) at build time and for reactive paths.
+     */
     prerenderRoute: (
         url: string,
-        window: object
+        window: object,
+        request: Request
     ) => Promise<PrerenderOutput> | PrerenderOutput;
+    /** Named content sources, each served at `/_loom/changes/<name>`. */
+    changeSources?: Record<string, ChangeSource>;
     [exportName: string]: unknown;
 }
 
 export interface PrerenderOutput {
-    /** The route's rendered markup, from `renderToString`. */
+    /** The route's rendered markup, from `renderPage`. */
     html: string;
-    /** The route's dehydrated state, from `serializeState`. */
+    /** The route's dehydrated state, from `renderPage`. */
     state: string;
+    /**
+     * What the render read, from `renderPage`. Left out, the route is
+     * treated as depending on nothing.
+     */
+    dependencies?: RenderDependencies;
 }
 
 /** A prerendered route's own head metadata; fields left out keep the shell's. */
@@ -79,7 +138,7 @@ export interface PrerenderOptions<
     /**
      * The module built as `static/js/prerender` alongside the client — same
      * build, so css-module names and the core instance match the shipped
-     * app. Must export `prerenderRoute(url, window)`.
+     * app. Must export `prerenderRoute(url, window, request)`.
      */
     entry: string;
     /**
@@ -144,6 +203,8 @@ export interface LoomConfig<Bundle extends PrerenderBundle = PrerenderBundle> {
     html?: HtmlOptions;
     server?: ServerOptions;
     prerender?: PrerenderOptions<Bundle>;
+    /** How each route is served. Default: chosen per route from its probe render. */
+    render?: RenderOptions;
     /**
      * When devtools is available: `'dev'` (default) in development builds,
      * `'lazy'` in production builds too, `false` never. Devtools code loads
@@ -176,6 +237,7 @@ export interface ResolvedConfig extends Required<
     html: HtmlOptions;
     server: Required<Pick<ServerOptions, 'port'>> & ServerOptions;
     prerender?: PrerenderOptions;
+    render: Required<RenderOptions>;
     esbuild?: LoomConfig['esbuild'];
     devtools: DevtoolsSetting;
     // Whether the config set `devtools` itself.

@@ -1,0 +1,254 @@
+// The server handler's runtime: renders `server` and `reactive` paths per
+// request and serves each content source's changes endpoint. Bundled into
+// `server/handler.js` with the prerender bundle, the shells and the manifest,
+// so it imports nothing from Node and nothing at runtime.
+import { injectPrerender } from '@loom-js/core/server';
+
+import { changeTags, responseTags } from './cache-tags';
+import type { PrerenderBundle, PrerenderOutput, RouteMeta } from './config';
+import type { RenderManifest } from './manifest';
+import {
+    describeVisitRead,
+    matchRule,
+    unenumeratedModeOf
+} from './render-modes';
+import { applyRouteMeta } from './route-meta';
+
+export const CHANGES_PREFIX = '/_loom/changes/';
+
+export interface HandlerOptions {
+    bundle: PrerenderBundle;
+    /** The environment secrets are read from, per request. Default `process.env`. */
+    env?: Record<string, string | undefined>;
+    manifest: RenderManifest;
+    /** `prerender.meta` from the config, when it has one. */
+    meta?: (
+        route: string,
+        output: PrerenderOutput,
+        bundle: PrerenderBundle
+    ) => RouteMeta | undefined | Promise<RouteMeta | undefined>;
+    /** A fresh DOM window per render. */
+    createWindow: () => object;
+    /** `prerender.setup` from the config, run once before the first render. */
+    setup?: (bundle: PrerenderBundle) => void | Promise<void>;
+    /** Pristine shells by configured route. */
+    shells: Record<string, string>;
+}
+
+/** A fetch-shaped handler. */
+export interface ServerHandler {
+    fetch(request: Request): Promise<Response>;
+}
+
+const NOT_FOUND = () =>
+    new Response('Not found', {
+        headers: { 'cache-control': 'no-store' },
+        status: 404
+    });
+
+const json = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), {
+        headers: {
+            'cache-control': 'no-store',
+            'content-type': 'application/json'
+        },
+        status
+    });
+
+/** The env var holding a source's secret: `contentful` → `LOOM_CHANGES_SECRET_CONTENTFUL`. */
+export const secretNameOf = (source: string) =>
+    `LOOM_CHANGES_SECRET_${source.toUpperCase().replaceAll('-', '_')}`;
+
+// Compares without an early exit, so timing doesn't reveal a prefix match.
+const sameSecret = (received: string, expected: string) => {
+    let difference = received.length ^ expected.length;
+
+    for (let index = 0; index < expected.length; index++) {
+        difference |=
+            (received.charCodeAt(index) || 0) ^ expected.charCodeAt(index);
+    }
+
+    return difference === 0;
+};
+
+const normalizePath = (pathname: string) =>
+    pathname.length > 1 && pathname.endsWith('/')
+        ? pathname.slice(0, -1)
+        : pathname;
+
+// The longest configured route that is a path-prefix of `path`.
+const shellOf = (path: string, shells: Record<string, string>) =>
+    Object.keys(shells)
+        .filter(
+            (shell) =>
+                shell === '/' || path === shell || path.startsWith(`${shell}/`)
+        )
+        .sort((left, right) => right.length - left.length)[0] ?? '/';
+
+const processEnv = () =>
+    (
+        globalThis as {
+            process?: { env?: Record<string, string | undefined> };
+        }
+    ).process?.env ?? {};
+
+/**
+ * Creates the handler `server/handler.js` exports.
+ * @param options The bundle, manifest, shells and config hooks.
+ */
+export const createHandler = ({
+    bundle,
+    createWindow,
+    env,
+    manifest,
+    meta,
+    setup,
+    shells
+}: HandlerOptions): ServerHandler => {
+    let ready: Promise<void> | undefined;
+    const patternModes = Object.fromEntries(
+        Object.entries(manifest.patterns).map(([pattern, { mode }]) => [
+            pattern,
+            mode
+        ])
+    );
+
+    const setupOnce = () => {
+        ready ??= Promise.resolve(setup?.(bundle)).catch((error) => {
+            // A failed setup retries on the next request.
+            ready = undefined;
+            throw error;
+        });
+
+        return ready;
+    };
+
+    const modeOf = (path: string) =>
+        manifest.routes[path]?.mode ?? unenumeratedModeOf(path, patternModes);
+
+    const shellRouteOf = (path: string) => {
+        const known = manifest.routes[path]?.shell;
+
+        if (known) {
+            return known;
+        }
+
+        const rule = matchRule(path, patternModes);
+
+        return rule
+            ? (manifest.patterns[rule.pattern]?.shell ?? shellOf(path, shells))
+            : shellOf(path, shells);
+    };
+
+    const renderPath = async (request: Request, path: string) => {
+        const mode = modeOf(path);
+        const url = new URL(request.url);
+        // Reactive output is shared, so it never sees this visitor's headers.
+        const renderRequest =
+            mode === 'server' ? request : new Request(url.href);
+
+        try {
+            await setupOnce();
+
+            const output = await bundle.prerenderRoute(
+                url.href,
+                createWindow(),
+                renderRequest
+            );
+            const shell = shells[shellRouteOf(path)] ?? shells['/'] ?? '';
+            const routeMeta = await meta?.(path, output, bundle);
+            const html = injectPrerender(
+                routeMeta ? applyRouteMeta(shell, routeMeta) : shell,
+                { appHtml: output.html, stateJson: output.state }
+            );
+            const headers: Record<string, string> = {
+                'content-type': 'text/html; charset=utf-8'
+            };
+            const visitReads = output.dependencies?.visit ?? [];
+
+            if (mode === 'server') {
+                headers['cache-control'] = 'private, no-store';
+            } else if (visitReads.length) {
+                // A path the probe never covered read the visit: render it
+                // correctly, never share it, and say so.
+                headers['cache-control'] = 'no-store';
+                console.warn(
+                    `[loom] reactive ${path} read the visit (${visitReads.map(describeVisitRead).join(', ')}) — served uncached; make it server.`
+                );
+            } else {
+                headers['cache-control'] =
+                    'public, max-age=0, s-maxage=31536000';
+                headers['cache-tag'] = responseTags(
+                    (output.dependencies?.resources ?? []).map(
+                        ({ key }) => key
+                    ),
+                    manifest.build
+                ).join(',');
+            }
+
+            return new Response(html, { headers, status: 200 });
+        } catch (error) {
+            console.error(`[loom] rendering ${path} failed:`, error);
+
+            return new Response('Internal Server Error', {
+                headers: { 'cache-control': 'no-store' },
+                status: 500
+            });
+        }
+    };
+
+    const handleChanges = async (request: Request, source: string) => {
+        const changeSource = bundle.changeSources?.[source];
+        // Read per request, so a rotated secret applies without a restart.
+        const secret = (env ?? processEnv())[secretNameOf(source)];
+
+        if (!changeSource || !secret) {
+            return NOT_FOUND();
+        }
+
+        if (request.method !== 'POST') {
+            return json(405, { error: 'POST only' });
+        }
+
+        const authorization = request.headers.get('authorization') ?? '';
+
+        if (!sameSecret(authorization, `Bearer ${secret}`)) {
+            return json(401, { error: 'unauthorized' });
+        }
+
+        try {
+            const keys = Array.from(new Set(await changeSource(request)));
+            const changed = new Set(keys);
+            const routes = Object.entries(manifest.routes)
+                .filter(([, { dependencies }]) =>
+                    dependencies.resources.some(({ key }) => changed.has(key))
+                )
+                .map(([route]) => route);
+
+            return json(200, { keys, routes, source, tags: changeTags(keys) });
+        } catch (error) {
+            console.error(`[loom] change source ${source} failed:`, error);
+
+            return json(500, { error: `change source ${source} failed` });
+        }
+    };
+
+    return {
+        async fetch(request) {
+            const path = normalizePath(new URL(request.url).pathname);
+
+            if (path.startsWith(CHANGES_PREFIX)) {
+                return handleChanges(
+                    request,
+                    path.slice(CHANGES_PREFIX.length)
+                );
+            }
+
+            const mode = modeOf(path);
+
+            return mode === 'server' || mode === 'reactive'
+                ? renderPath(request, path)
+                : NOT_FOUND();
+        }
+    };
+};

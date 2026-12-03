@@ -7,6 +7,7 @@ import type {
     ResolveOptions,
     ResolvedConfig
 } from './config';
+import { validateRenderOptions } from './render-modes';
 import path from 'node:path';
 
 export const DEFAULT_OUT_DIR = 'build';
@@ -56,6 +57,8 @@ export const resolveConfig = async (
         );
     }
 
+    const render = validateRenderOptions(config.render);
+
     return {
         configSource: configFile ? { cwd, file: configFile } : undefined,
         copy: config.copy ?? [],
@@ -69,6 +72,7 @@ export const resolveConfig = async (
         outDir: path.resolve(root, outDir ?? config.outDir ?? DEFAULT_OUT_DIR),
         prerender: config.prerender as PrerenderOptions | undefined,
         publicDir: config.publicDir,
+        render,
         root,
         routes: config.routes?.length ? config.routes : ['/'],
         server: { port: DEFAULT_PORT, ...config.server },

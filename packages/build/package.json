@@ -41,7 +41,7 @@
         "build-package": "rollup -c rollup.config.ts --configPlugin esbuild",
         "format": "prettier",
         "test-ci": "pnpm build-package && node --test \"tests/*.test.mjs\"",
-        "type-check": "tsc --noEmit && tsc --noEmit -p tests/fixtures/app/tsconfig.json"
+        "type-check": "tsc --noEmit && tsc --noEmit -p tests/fixtures/app/tsconfig.json && tsc --noEmit -p tests/fixtures/render-app/tsconfig.json"
     },
     "dependencies": {
         "@loom-js/esbuild-plugin-html-split": "workspace:*",

@@ -328,7 +328,7 @@ describe('formatters', () => {
         const prerender = path.join(app, 'src/prerender.entry.ts');
         const source = await readFile(prerender, 'utf8');
         const shuffled = source.replace(
-            /(import \{\n[\s\S]*?\} from '@loom-js\/core\/server';\n)\n(import \{ App \} from '\.\/app';\n)/,
+            /(import \{[\s\S]*?\} from '@loom-js\/core\/server';\n)\n(import \{ App \} from '\.\/app';\n)/,
             '$2$1'
         );
 

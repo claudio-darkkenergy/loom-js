@@ -195,15 +195,18 @@ it sits before `build-tool`.
 
 ### 10. `server-rendering`
 
-- **Outline:** Rendering off-browser · `renderToString` · `renderToStringSync` · Choosing a DOM
-  implementation · Semantics worth knowing · Prerendering (SSG)
-- **Source:** `src/server.ts`, `src/lib/dom.ts`, `src/lib/settlement.ts`.
+- **Outline:** Rendering off-browser · `renderToString` · `renderToStringSync` · `renderPage` ·
+  Reading the request with `visit()` · Choosing a DOM implementation · Semantics worth knowing ·
+  Prerendering (SSG)
+- **Source:** `src/server.ts`, `src/visit.ts`, `src/lib/render-dependencies.ts`,
+  `src/lib/visit-request.ts`, `src/lib/dom.ts`, `src/lib/settlement.ts`.
 - **Tests:** `tests/server/render-to-string.test.mjs`,
   `tests/server/render-to-string.jsdom.test.mjs`,
   `tests/server/render-to-string.happy-dom.test.mjs`,
   `tests/server/mixed-implementations.test.mjs`, `tests/server/settle-policy.test.mjs`,
   `tests/server/ssg-smoke.test.mjs`, `tests/server/route-rendering.test.mjs`,
-  `tests/server/table-templates.test.mjs`, `tests/server/whitespace-collapse.test.mjs`.
+  `tests/server/table-templates.test.mjs`, `tests/server/whitespace-collapse.test.mjs`,
+  `tests/server/render-dependencies.test.mjs`, `tests/unit/render-dependencies.spec.ts`.
 
 ### 11. `hydration`
 
@@ -278,16 +281,22 @@ are directives, stripped by the renderer (`apps/loom/src/app/components/content/
     - Config
         - Routes and shells · HTML · Defines, copies, server · The `esbuild` escape hatch
     - Prerendering
+        - In dev
+    - Render modes
+        - The server handler
+    - Content changes
     - TypeScript
     - Programmatic use
     - Raw esbuild and other bundlers
 - **Source (repo-relative):** `packages/build/src/config.ts` (the option surface and hook
   types), `src/cli.ts`, `src/resolve-config.ts` (`resolveMode`, defaults), `src/esbuild-options.ts`
   (layout names, mode defaults, escape hatch), `src/template.ts` (default shell),
-  `src/prerender.ts` (pipeline, `shellRouteOf`, `ROOT_SHELL_FILE`), `src/load-config.ts`;
+  `src/prerender.ts` (pipeline, `shellRouteOf`, `ROOT_SHELL_FILE`), `src/load-config.ts`,
+  `src/render-modes.ts` (selection), `src/manifest.ts`, `src/cache-tags.ts`,
+  `src/handler-runtime.ts` (handler, changes endpoints), `src/server-handler.ts`, `src/serve.ts`;
   `packages/esbuild-plugin-html-split/src/types.ts`, `src/route-css.ts` (`routeScopeOf`);
   `packages/core/src/boot-contract.ts`. `apps/loom/loom.config.ts` is the reference consumer.
-- **Tests:** `packages/build/tests/build.test.mjs`.
+- **Tests:** `packages/build/tests/build.test.mjs`, `packages/build/tests/render-modes.test.mjs`.
 
 ### 15. `app-structure`
 
@@ -338,7 +347,7 @@ Every export of `src/index.ts` and `src/server.ts` has a topic above or is exclu
 | `activity`                                                                                          | `activities`       |
 | `createRoutes`, `route`, `routeEffect`, `watchRoute`, `locationEffect`, `watchLocation`, `redirect` | `routing`          |
 | `lazyImport`, `lazyContent`                                                                         | `lazy-imports`     |
-| `renderToString`, `renderToStringSync`                                                              | `server-rendering` |
+| `renderToString`, `renderToStringSync`, `renderPage`, `visit`                                       | `server-rendering` |
 | `hydrate`, `settled`                                                                                | `hydration`        |
 | `resource`, `primeResources`, `dehydrate`, `serializeState`                                         | `dehydrated-state` |
 

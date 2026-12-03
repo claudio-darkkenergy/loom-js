@@ -1,7 +1,9 @@
 export { build } from './build';
 export { cli } from './cli';
 export { defineConfig } from './config';
+export { changeTags, keyTag, namespaceTag, responseTags } from './cache-tags';
 export type {
+    ChangeSource,
     ConfigEnv,
     ConfigSource,
     CopyAsset,
@@ -15,22 +17,46 @@ export type {
     PrerenderContext,
     PrerenderOptions,
     PrerenderOutput,
+    RenderDependencies,
+    RenderMode,
+    RenderOptions,
     ResolvedConfig,
     ResolveOptions,
+    ResourceDependency,
     RouteMeta,
-    ServerOptions
+    ServerOptions,
+    VisitDependency
 } from './config';
 export { dev, type DevOptions } from './dev';
 export { componentBindingsOf, injectActivityLabels } from './devtools-plugin';
 export { createBuildOptions } from './esbuild-options';
+export { createHandler, secretNameOf } from './handler-runtime';
+export type { HandlerOptions, ServerHandler } from './handler-runtime';
 export { findConfigFile, loadConfig, loadConfigFile } from './load-config';
+export { MANIFEST_FILE } from './manifest';
+export type {
+    ManifestPattern,
+    ManifestRoute,
+    RenderManifest
+} from './manifest';
 export {
     prerender,
     routeOutputPath,
     shellRouteOf,
     ROOT_SHELL_FILE
 } from './prerender';
+export {
+    explicitModeOf,
+    matchRule,
+    patternMatches,
+    selectMode,
+    unenumeratedModeOf,
+    validateRenderOptions
+} from './render-modes';
+export type { ModeSelection, ModeSource } from './render-modes';
 export { resolveConfig, resolveMode } from './resolve-config';
+export { serve, type ServeHandle } from './serve';
+export { HANDLER_FILE } from './server-handler';
 export { applyRouteMeta } from './route-meta';
 export { createTemplate, PRERENDER_ENTRY_NAME } from './template';
 export type { HtmlTemplateArgs } from '@loom-js/esbuild-plugin-html-split';

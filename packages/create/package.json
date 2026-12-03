@@ -34,7 +34,7 @@
         "build-package": "node --disable-warning=ExperimentalWarning scripts/build.mjs",
         "format": "prettier",
         "test-ci": "pnpm build-package && node --test \"tests/*.test.mjs\"",
-        "type-check": "tsc --noEmit"
+        "type-check": "tsc --noEmit && tsc -p templates/tsconfig.json"
     },
     "devDependencies": {
         "@biomejs/biome": "^2.6.5",
