@@ -26,14 +26,16 @@ export interface RenderDependencies {
     visit: VisitDependency[];
 }
 
-// One raw read: whether it was a resource key, the name or key, the reader.
-type RecordedRead = [
+/** One raw read: whether it was a resource key, the name or key, the reader. */
+export type RecordedRead = [
     isResource: boolean,
     name: string,
     reader: ComponentContextPartial | undefined
 ];
 
 const recorders = new WeakMap<DomWindow, RecordedRead[]>();
+// `hole` options by template function, set only when a component passes one.
+const holeOptions = new WeakMap<object, boolean>();
 let activeRecorders = 0;
 let currentReader: ComponentContextPartial | undefined;
 
@@ -76,6 +78,22 @@ export const recordRead = (isResource: boolean, name: string) => {
 };
 
 /**
+ * Records a component's `hole` option against its template function.
+ * @param templateFunction The component's template function.
+ * @param hole The option's value.
+ */
+export const recordHoleOption = (templateFunction: object, hole: boolean) => {
+    holeOptions.set(templateFunction, hole);
+};
+
+/**
+ * The `hole` option of an instance's component, or `undefined` when unset.
+ * @param ctx The component context.
+ */
+export const holeOptionOf = (ctx: ComponentContextPartial) =>
+    ctx.fingerPrint ? holeOptions.get(ctx.fingerPrint) : undefined;
+
+/**
  * Starts recording for `win`'s render, replacing any earlier recording.
  * @param win The render's window.
  */
@@ -85,17 +103,26 @@ export const startRecording = (win: DomWindow) => {
 };
 
 /**
- * Stops recording for `win` and returns what was recorded, deduplicated by
- * name or key and component, in first-read order.
+ * Stops recording for `win` and returns the raw reads, in read order.
  * @param win The render's window.
- * @returns The render's dependencies.
  */
-export const stopRecording = (win: DomWindow): RenderDependencies => {
+export const stopRecording = (win: DomWindow): RecordedRead[] => {
     const reads = recorders.get(win) ?? [];
-    const seen = new Set<string>();
-    const dependencies: RenderDependencies = { resources: [], visit: [] };
 
     recorders.delete(win) && activeRecorders--;
+
+    return reads;
+};
+
+/**
+ * Summarizes raw reads, deduplicated by name or key and component, in
+ * first-read order.
+ * @param reads Raw reads from `stopRecording`.
+ * @returns The dependencies.
+ */
+export const summarizeReads = (reads: RecordedRead[]): RenderDependencies => {
+    const seen = new Set<string>();
+    const dependencies: RenderDependencies = { resources: [], visit: [] };
 
     for (const [isResource, rawName, reader] of reads) {
         const name = isResource ? rawName : rawName.toLowerCase();

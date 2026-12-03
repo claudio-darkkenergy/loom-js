@@ -66,3 +66,29 @@ export const injectPrerender = (
                 `<script id="${STATE_SCRIPT_ID}" type="application/json">${stateJson}</script>`
         );
 };
+
+// Holes: a server render marks each hole with a comment pair; the build turns
+// each pair into an include marker whose content is the anonymous fallback;
+// a fragment response ends with a hole-state script the client primes from.
+
+/** Opens a hole's markup in `renderPage({ holes: true })` output: `<!--loom-hole:<id>-->`. */
+export const HOLE_START_PREFIX = 'loom-hole:';
+
+/** Closes a hole's markup: `<!--/loom-hole:<id>-->`. */
+export const HOLE_END_PREFIX = '/loom-hole:';
+
+/** Opens a client-stitched include: `<!--loom-include:<fragment url>-->`, then the fallback. */
+export const INCLUDE_START_PREFIX = 'loom-include:';
+
+/** Closes a client-stitched include: `<!--/loom-include-->`. */
+export const INCLUDE_END = '/loom-include';
+
+/** Marks a script carrying one hole's dehydrated state. */
+export const HOLE_STATE_ATTRIBUTE = 'data-loom-hole-state';
+
+/**
+ * The hole-state script a fragment response ends with.
+ * @param stateJson The hole's state, serialized with `serializeState`.
+ */
+export const holeStateScript = (stateJson: string) =>
+    `<script type="application/json" ${HOLE_STATE_ATTRIBUTE}>${stateJson}</script>`;

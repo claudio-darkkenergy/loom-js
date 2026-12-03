@@ -9,7 +9,11 @@ import {
 } from './lib/context';
 import { devtoolsHook, now } from './lib/devtools/hook';
 import { recordComponent } from './lib/devtools/names';
-import { enterReader, restoreReader } from './lib/render-dependencies';
+import {
+    enterReader,
+    recordHoleOption,
+    restoreReader
+} from './lib/render-dependencies';
 import type {
     ComponentContextPartial,
     ComponentFactory,
@@ -55,7 +59,7 @@ const haveEqualProps = (
 
 export const component: ComponentFactory = <Props extends object = {}>(
     templateFunction: TemplateFunction<Props>,
-    { name }: ComponentOptions = {}
+    { hole, name }: ComponentOptions = {}
 ) => {
     const componentFunction = (
         // The empty-object default only applies to propless calls, which the
@@ -201,6 +205,7 @@ export const component: ComponentFactory = <Props extends object = {}>(
     };
 
     recordComponent(componentFunction, templateFunction, name);
+    hole === undefined || recordHoleOption(templateFunction, hole);
 
     return componentFunction;
 };

@@ -21,8 +21,16 @@ import {
 } from '../../src/server';
 import { createServerWindow } from '../support/server-window';
 
-const request = (headers: Record<string, string>, url = 'http://site.test/') =>
-    new Request(url, { headers });
+// A plain request: browsers drop a `cookie` header set on a `Request`.
+const request = (
+    headers: Record<string, string>,
+    url = 'http://site.test/'
+) => ({
+    headers: {
+        get: (name: string) => headers[name.toLowerCase()] ?? null
+    },
+    url
+});
 
 describe('visit', () => {
     it('should read the render request on the server', async () => {
@@ -86,6 +94,7 @@ describe('render dependencies', () => {
             { component: 'AccountMenu', name: 'cookie:session' }
         ]);
         expect(JSON.stringify(dependencies)).not.to.contain('secret-token');
+        expect(html).to.contain('signed in');
         expect(html).not.to.contain('secret-token');
         expect(state).not.to.contain('secret-token');
     });

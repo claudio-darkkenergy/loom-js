@@ -15,6 +15,7 @@ import {
     getPendingCount,
     getPendingSubjects
 } from './lib/settlement';
+import { hasHoles, stitchHoles } from './lib/stitch-holes';
 import { settled } from './settled';
 import type { AppHydrateProps } from './types';
 
@@ -43,10 +44,15 @@ export const hydrate = async ({
     // First configure the app.
     configApp(globalConfig);
 
+    const appRoot = resolveAppRoot(root);
+
+    // Holes come first: their fragments and state must be in place before
+    // the render reads resources. A root without holes never waits here.
+    hasHoles(appRoot) && (await stitchHoles(appRoot, maxWait));
+
     // The off-DOM render — the render path never needs attachment; `mount` is
     // the only DOM-touching step, deferred below.
     const appCtx = app();
-    const appRoot = resolveAppRoot(root);
 
     registerAppRoot(appCtx);
 

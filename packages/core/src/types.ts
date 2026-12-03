@@ -294,6 +294,14 @@ export type ComponentFactory = <Props extends object = {}>(
 // Options for `component`. The display name is diagnostic only — it never
 // affects rendering, reconciliation or identity.
 export type ComponentOptions = {
+    /**
+     * Server renders only. `true` makes every instance a hole (a subtree
+     * served at its own fragment URL), merging the holes below it; `false`
+     * never makes it one, so its visit reads count as its parent's. Left
+     * out, an instance is a hole when it's the outermost one to read
+     * `visit()`.
+     */
+    hole?: boolean;
     name?: string;
 };
 

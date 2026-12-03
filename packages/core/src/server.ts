@@ -10,6 +10,7 @@ export type {
     ResourceDependency,
     VisitDependency
 } from './lib/render-dependencies';
+export type { RenderHole } from './lib/render-holes';
 export type { VisitRequest } from './lib/visit-request';
 
 import { dehydrate, serializeState } from './dehydrate';
@@ -30,8 +31,10 @@ import { mount } from './lib/mount';
 import {
     RenderDependencies,
     startRecording,
-    stopRecording
+    stopRecording,
+    summarizeReads
 } from './lib/render-dependencies';
+import { markHoles, type RenderHole } from './lib/render-holes';
 import {
     boundedWait,
     getPendingCount,
@@ -40,7 +43,7 @@ import {
 import { applyElementRegistrations } from './lib/templating/register-custom-element';
 import { VisitRequest, setVisitRequest } from './lib/visit-request';
 import { settled } from './settled';
-import type { ContextFunction } from './types';
+import type { ComponentContextPartial, ContextFunction } from './types';
 
 export interface RenderToStringOptions {
     /**
@@ -74,10 +77,26 @@ export interface RenderToStringOptions {
     request?: VisitRequest;
 }
 
+export interface RenderPageOptions extends RenderToStringOptions {
+    /**
+     * Marks each hole (the outermost instance that read `visit()`, or one
+     * with the `hole` option) with boundary comments and reports it. Off by
+     * default: the markup is then exactly what `renderToString` produces.
+     */
+    holes?: boolean;
+}
+
 /** What `renderPage` resolves. */
 export interface RenderPageResult {
     /** What the render read: visit input and resource keys, per component. */
     dependencies: RenderDependencies;
+    /**
+     * With `holes: true`: each hole in document order, with the reads made
+     * inside it.
+     */
+    holes?: RenderHole[];
+    /** With `holes: true`: the reads made outside every hole. */
+    shell?: RenderDependencies;
     /** The rendered markup, as `renderToString` returns it. */
     html: string;
     /** The dehydrated state, as `serializeState(dehydrate(window))` returns it. */
@@ -259,7 +278,11 @@ let asyncRenderQueue: Promise<void> = Promise.resolve();
 const renderSettled = async (
     app: ContextFunction,
     { maxWait = 4000, request, url, window: win }: RenderToStringOptions,
-    onSettled?: (domWindow: DomWindow) => void
+    serializeSettled?: (
+        domWindow: DomWindow,
+        root: ComponentContextPartial,
+        serialize: () => string
+    ) => string
 ): Promise<string> => {
     const domWindow = win as DomWindow;
 
@@ -295,9 +318,11 @@ const renderSettled = async (
                 })
             );
 
-        onSettled?.(domWindow);
+        const serialize = () => body.innerHTML;
 
-        return body.innerHTML;
+        return serializeSettled
+            ? serializeSettled(domWindow, appCtx, serialize)
+            : serialize();
     } finally {
         exitWindow();
         _lifeCycles.release(domWindow.document);
@@ -375,25 +400,40 @@ export const renderToString = (
  */
 export const renderPage = (
     app: ContextFunction,
-    options: RenderToStringOptions
+    { holes: withHoles = false, ...options }: RenderPageOptions
 ): Promise<RenderPageResult> =>
     enqueueRender(async () => {
         const domWindow = options.window as DomWindow;
-        let dependencies: RenderDependencies | undefined;
+        let result: Omit<RenderPageResult, 'state'> | undefined;
 
         startRecording(domWindow);
 
         try {
-            const html = await renderSettled(app, options, (settledWindow) => {
-                dependencies = stopRecording(settledWindow);
-            });
+            await renderSettled(
+                app,
+                options,
+                (settledWindow, root, serialize) => {
+                    const reads = stopRecording(settledWindow);
+                    const dependencies = summarizeReads(reads);
 
-            return {
-                dependencies: dependencies!,
-                html,
-                state: serializeState(dehydrate(domWindow))
-            };
+                    result = withHoles
+                        ? {
+                              dependencies,
+                              ...markHoles(
+                                  root,
+                                  reads,
+                                  settledWindow.document,
+                                  serialize
+                              )
+                          }
+                        : { dependencies, html: serialize() };
+
+                    return result.html;
+                }
+            );
+
+            return { ...result!, state: serializeState(dehydrate(domWindow)) };
         } finally {
-            dependencies ?? stopRecording(domWindow);
+            result ?? stopRecording(domWindow);
         }
     });

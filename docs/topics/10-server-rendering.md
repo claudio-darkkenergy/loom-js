@@ -2,7 +2,7 @@
 slug: server-rendering
 title: Server Rendering
 ---
-Pages don't have to start in the browser: loom can serialize an app to HTML on a server or at build time. This topic covers `renderToString` (async, the go-to), its synchronous sibling `renderToStringSync`, `renderPage` (markup, state and dependencies in one call), reading the request with `visit()`, and what makes off-browser rendering safe.
+Pages don't have to start in the browser: loom can serialize an app to HTML on a server or at build time. This topic covers `renderToString` (async, the go-to), its synchronous sibling `renderToStringSync`, `renderPage` (markup, state and dependencies in one call), reading the request with `visit()`, holes, and what makes off-browser rendering safe.
 
 ## Rendering off-browser
 
@@ -88,7 +88,7 @@ That's the go-to path — settlement-gated, so async content serializes in place
 
 ## renderPage
 
-`renderPage(app: ContextFunction, options)` - Renders a page and resolves `{ html, state, dependencies }`. `html` is what `renderToString` returns, `state` is what `serializeState(dehydrate(window))` returns, and `dependencies` lists what the render read. Same `options` as `renderToString`.
+`renderPage(app: ContextFunction, options)` - Renders a page and resolves `{ html, state, dependencies }`. `html` is what `renderToString` returns, `state` is what `serializeState(dehydrate(window))` returns, and `dependencies` lists what the render read. It takes the same `options` as `renderToString`, plus `holes` (see [Holes](#holes)).
 
 - `dependencies.visit` - Every `visit()` header, cookie and query-string read, and every `searchParams` read from a route value, as `{ name, component }`: `header:accept-language`, `cookie:session` or `search`, with the display name of the component that read it. Names are lowercased.
 - `dependencies.resources` - Every `resource(key, …)` call as `{ key, component }`, whether the key was fetched, in flight, cached or primed.
@@ -101,9 +101,15 @@ import { parseHTML } from 'linkedom';
 
 import { App } from '@app/app';
 
-export const prerenderRoute = (url: string, window: Window, request?: Request) =>
-    renderPage(App(), { request, url, window });
+export const prerenderRoute = (
+    url: string,
+    window: Window,
+    request?: Request,
+    options?: { holes?: boolean }
+) => renderPage(App(), { ...options, request, url, window });
 ```
+
+`loom build` passes `{ holes: true }` as the fourth argument. Spread it into `renderPage` so the build can split per-visit subtrees out of a page.
 
 ## Reading the request with visit()
 
@@ -127,6 +133,35 @@ A server render given a `request` reads that request. Reads are recorded even wh
 Values read through `visit()` stay on the server. Loom never writes a header or cookie into the dehydrated state or the markup by itself. A value only reaches the client when your code renders it or loads it through `resource`. In the browser, `header()` is `undefined`, so a component that renders a header needs a fallback, or should load what it derives from the header through `resource`, so the client primes the server's value instead of re-deriving it.
 
 Reads are attributed to the component whose render, life-cycle handler or activity transform made them. A transform read is attributed when it runs before the transform's first `await`. Reads outside `visit()` and `resource` (for example, app code reading the `Request` object directly) aren't recorded.
+
+## Holes
+
+One `visit()` read anywhere on a page makes the whole page per-visit. A hole limits that to the subtree that actually varies. With `holes: true`, `renderPage` finds the outermost component instance that read the visit, marks its markup with comments (`<!--loom-hole:AccountMenu-0-->` … `<!--/loom-hole:AccountMenu-0-->`), and reports it:
+
+- `holes` - Each hole in document order, as `{ id, component, visit, resources }`. `visit` and `resources` are the reads made by the hole's instance and everything inside it. The `id` is the component's display name and its index among holes of that name (`AccountMenu-0`).
+- `shell` - The reads made outside every hole.
+
+Everything outside a hole read nothing from the visit, so its markup is the same for every visitor. `loom build` caches that part and serves each hole from its own fragment URL (see [Build Tool](/docs/build-tool#holes-and-fragments)). Without `holes: true`, the markup is exactly what `renderToString` returns.
+
+How a hole is chosen:
+
+- The outermost instance that read `visit()` is the hole, and everything inside it belongs to it. Two readers that don't contain each other are two holes.
+- The app's root instance is never a hole. If it reads the visit, the page isn't split.
+- `component(template, { hole: true })` makes every instance a hole, whether or not it read the visit. Use it to merge the holes below it into one, or to cache a subtree on its own resource keys.
+- `component(template, { hole: false })` never makes the instance a hole. Its reads count as its parent's.
+
+```ts
+const AccountMenu = component(
+    (html) => html`<nav>${visit().cookie('session') ? UserMenu() : SignIn()}</nav>`,
+    { name: 'AccountMenu' }
+);
+```
+
+On a page that renders `AccountMenu`, `AccountMenu-0` is a hole, and the rest of the page can be cached.
+
+The build renders the page around a hole without the visitor's headers or cookies, so each hole also has an anonymous version: `AccountMenu` rendered for a signed-out visitor. That version is the hole's fallback, shown when the real one can't be fetched. When a hole's real content depends on a header or an HttpOnly cookie the browser can't read, load what it derives from that value through `resource` inside the hole. The hole's fragment carries those resources, and `hydrate` primes them before rendering, so the client render matches the server's.
+
+`hydrate` stitches holes itself. Before rendering, it fetches each include marker the page carries, swaps the fragment in for the fallback, and primes the resources from each fragment's state script. Fetches share `maxWait`, and a failed one keeps the fallback, which the client render then replaces. A page with no holes boots exactly as before.
 
 ## Choosing a DOM implementation
 

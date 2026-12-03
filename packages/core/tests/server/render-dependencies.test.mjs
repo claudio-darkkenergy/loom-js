@@ -51,4 +51,39 @@ describe('render dependencies (node)', () => {
 
         assert.match(html, /de/);
     });
+
+    it('marks holes in linkedom output', async () => {
+        const AccountMenu = component(
+            (html) => html`
+                <span>${visit().cookie('session') ? 'in' : 'out'}</span>
+            `,
+            { name: 'AccountMenu' }
+        );
+        const Page = component(
+            (html) => html`
+                <main>
+                    <h1>Docs</h1>
+                    ${AccountMenu()}
+                </main>
+            `,
+            { name: 'Page' }
+        );
+        const { holes, html, shell } = await renderPage(Page(), {
+            holes: true,
+            request: new Request('https://example.com/docs/a', {
+                headers: { cookie: 'session=abc' }
+            }),
+            window: createWindow()
+        });
+
+        assert.match(
+            html,
+            /<!--loom-hole:AccountMenu-0--><span>in<\/span><!--\/loom-hole:AccountMenu-0-->/
+        );
+        assert.deepEqual(
+            holes.map(({ id }) => id),
+            ['AccountMenu-0']
+        );
+        assert.deepEqual(shell.visit, []);
+    });
 });
