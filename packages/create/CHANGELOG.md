@@ -1,5 +1,11 @@
 # @loom-js/create
 
+## 0.1.3
+
+### Patch Changes
+
+- f5408bb: The server template's `prerenderRoute` takes the build's `request` and renders through core's `renderPage`, so `loom build` can choose each route's render mode.
+
 ## 0.1.2
 
 ### Patch Changes
