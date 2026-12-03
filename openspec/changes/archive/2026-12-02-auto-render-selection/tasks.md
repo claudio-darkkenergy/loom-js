@@ -14,7 +14,7 @@
 - [x] 1.5 `src/router.ts`: `RouteValue.searchParams` records `search` during a server render — extend `route-search-params.spec.ts`
 - [x] 1.6 `src/server.ts`: `request` option on both render entries; `renderPage(app, options)` → `{ html, state, dependencies }` — server spec proves equivalence with the separate calls and the cookie-not-dehydrated scenario
 - [x] 1.7 Exports; `pnpm -F @loom-js/core type-check type-check-tests test-ci` green; record the browser bundle delta (target: `visit` tree-shaken when unused, recorder checks free in the browser)
-- [ ] 1.8 Docs: `docs/topics/10-server-rendering.md` gains `visit()` and `renderPage` (what's recorded, values stay server-side, derive client values through `resource`); `docs/content-map.md`; push + publish to Contentful
+- [x] 1.8 Docs: `docs/topics/10-server-rendering.md` gains `visit()` and `renderPage` (what's recorded, values stay server-side, derive client values through `resource`); `docs/content-map.md`; push + publish to Contentful
 - [x] 1.9 Changeset: minor for `@loom-js/core`
 
 ## 2. Build: render config and selection (`@loom-js/build`)
@@ -24,7 +24,7 @@
 - [x] 2.3 `src/prerender.ts`: probe each enumerated non-client route, select, validate, write public HTML only for static; report line per route, flagging reactive routes with no resource keys — fixture tests: static, request-rendered-not-written, client-never-rendered, explicit-static-fails, output-without-dependencies
 - [x] 2.4 Write `server/manifest.json` (routes and patterns, mode, source, dependencies) — tests for the manifest and all-static scenarios
 - [x] 2.5 Fixture app (`tests/fixtures/app`): routes reading a cookie in a named component, a header, and two resource keys; prerender entry uses `renderPage` and exports two `changeSources` that report one shared key
-- [ ] 2.6 Docs: `docs/topics/15-build-tool.md` Render modes section (four modes, `render` config, auto rules, report, manifest); push + publish to Contentful
+- [x] 2.6 Docs: `docs/topics/15-build-tool.md` Render modes section (four modes, `render` config, auto rules, report, manifest); push + publish to Contentful
 
 ## 3. Build: handler, invalidation, `loom serve` (`@loom-js/build`)
 
@@ -34,7 +34,7 @@
 - [x] 3.4 `/_loom/changes/<source>`: per-source `LOOM_CHANGES_SECRET_<SOURCE>`; 404 for unknown source or unset secret, 401 on a bad or other source's bearer before app code, 200 `{ source, keys, tags, routes }`, 500 when the function throws — tests for each change-driven-invalidation scenario
 - [x] 3.5 `src/serve.ts` + `src/cli.ts`: `loom serve` (files → handler → shell), in-memory tag cache for reactive responses, purge on authorized changes; export `serve` — HTTP test: change to `page:a` re-renders `/docs/a`, `/docs/b` stays cached; mixed-modes scenario
 - [x] 3.6 Record the handler's size and cold import time in the change's notes
-- [ ] 3.7 Docs: `build-tool` topic gains Content changes (`changeSources`, per-source endpoints and secrets, purge contract, adapters) and `serve` in the CLI table; push + publish
+- [x] 3.7 Docs: `build-tool` topic gains Content changes (`changeSources`, per-source endpoints and secrets, purge contract, adapters) and `serve` in the CLI table; push + publish
 - [x] 3.8 Changeset: minor for `@loom-js/build` (breaking `prerenderRoute` contract)
 
 ## 4. Docs app (`apps/loom`)
