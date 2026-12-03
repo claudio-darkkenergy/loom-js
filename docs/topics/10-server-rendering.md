@@ -2,7 +2,7 @@
 slug: server-rendering
 title: Server Rendering
 ---
-Pages don't have to start in the browser: loom can serialize an app to HTML on a server or at build time. This topic covers `renderToString` (async, the go-to), its synchronous sibling `renderToStringSync`, and what makes off-browser rendering safe.
+Pages don't have to start in the browser: loom can serialize an app to HTML on a server or at build time. This topic covers `renderToString` (async, the go-to), its synchronous sibling `renderToStringSync`, `renderPage` (markup, state and dependencies in one call), reading the request with `visit()`, and what makes off-browser rendering safe.
 
 ## Rendering off-browser
 
@@ -15,7 +15,8 @@ Pages don't have to start in the browser: loom can serialize an app to HTML on a
 `renderToString(app: ContextFunction, options)` - The go-to render (async). Renders `app` against the injected DOM, waits on the settlement signal (`settled()`) — so `createRoutes` route pages, `lazyImport` content & async activity data serialize in place, however long they take — & resolves the document body's `innerHTML`. Concurrent calls are safely serialized internally.
 
 - `options.window` - The DOM to render against, e.g. `parseHTML(...).window` from linkedom. Use a fresh window per render — never share one across concurrent renders.
-- `options.url?: string` - The request URL. Installed as the window's `location`, so `locationEffect` & `createRoutes` match the requested path.
+- `options.url?: string` - The request URL. Installed as the window's `location`, so `locationEffect` & `createRoutes` match the requested path. Defaults to `options.request.url`.
+- `options.request?: Request` - The request the page is rendered for. `visit()` reads its headers and cookies. Without it, every header and cookie read returns `undefined`.
 - `options.maxWait?: number` - Upper bound in ms (default `4000`) on the settlement wait — symmetric with `hydrate`'s `maxWait`. On expiry the render serializes whatever has landed & a framework console warning names the still-pending count. `Infinity` disables the bound. Ignored by `renderToStringSync`.
 
 **Quick Example**
@@ -84,6 +85,48 @@ That's the go-to path — settlement-gated, so async content serializes in place
 ## renderToStringSync
 
 `renderToStringSync(app: ContextFunction, options)` - The synchronous primitive: whatever has rendered when the app's synchronous work completes is what serializes (the naming follows Node's `readFile`/`readFileSync` pairing). Right for route-less renders — fragments, email/OG markup, component snapshot tests. A route-table app serializes only its shell/fallback here, since page importers cannot settle inside a synchronous pass. Same `options`.
+
+## renderPage
+
+`renderPage(app: ContextFunction, options)` - Renders a page and resolves `{ html, state, dependencies }`. `html` is what `renderToString` returns, `state` is what `serializeState(dehydrate(window))` returns, and `dependencies` lists what the render read. Same `options` as `renderToString`.
+
+- `dependencies.visit` - Every `visit()` header, cookie and query-string read, and every `searchParams` read from a route value, as `{ name, component }`: `header:accept-language`, `cookie:session` or `search`, with the display name of the component that read it. Names are lowercased.
+- `dependencies.resources` - Every `resource(key, …)` call as `{ key, component }`, whether the key was fetched, in flight, cached or primed.
+
+Values are never recorded, only names and keys. Both lists are deduplicated. `loom build` uses them to choose each route's render mode: a page that reads the visit can't be shared between visitors, and a page's resource keys say which content changes make it stale.
+
+```ts
+import { renderPage } from '@loom-js/core/server';
+import { parseHTML } from 'linkedom';
+
+import { App } from '@app/app';
+
+export const prerenderRoute = (url: string, window: Window, request?: Request) =>
+    renderPage(App(), { request, url, window });
+```
+
+## Reading the request with visit()
+
+`visit()` - Returns a view of the current visit. It's exported from `@loom-js/core`, and works on the server and in the browser.
+
+- `path` - The visited path. Not recorded as a dependency, because the route already is the path.
+- `searchParams` - The query string as `URLSearchParams`.
+- `header(name)` - A request header. Always `undefined` in the browser, which has no request headers.
+- `cookie(name)` - A cookie's value: the request's `cookie` header on a server render, `document.cookie` in the browser.
+
+```ts
+const Greeting = component((html) => {
+    const locale = visit().header('accept-language') ?? 'en';
+
+    return html`<p>${greetingFor(locale)}</p>`;
+});
+```
+
+A server render given a `request` reads that request. Reads are recorded even when they return `undefined`, because the read is what makes the page per-visit.
+
+Values read through `visit()` stay on the server. Loom never writes a header or cookie into the dehydrated state or the markup by itself. A value only reaches the client when your code renders it or loads it through `resource`. In the browser, `header()` is `undefined`, so a component that renders a header needs a fallback, or should load what it derives from the header through `resource`, so the client primes the server's value instead of re-deriving it.
+
+Reads are attributed to the component whose render, life-cycle handler or activity transform made them. A transform read is attributed when it runs before the transform's first `await`. Reads outside `visit()` and `resource` (for example, app code reading the `Request` object directly) aren't recorded.
 
 ## Choosing a DOM implementation
 

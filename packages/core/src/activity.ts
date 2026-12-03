@@ -7,6 +7,11 @@ import { devtoolsHook, now } from './lib/devtools/hook';
 import { createDiagnosticSubject } from './lib/globals/diagnostic-format';
 import { isObject } from './lib/helpers';
 import { reactiveEffect } from './lib/reactive';
+import {
+    enterReader,
+    getReader,
+    restoreReader
+} from './lib/render-dependencies';
 import { carryNodeChange } from './lib/templating/node-tracking';
 import { textUpdater } from './lib/templating/text-updater';
 import type {
@@ -100,15 +105,26 @@ export const activity = <V, I = V>(
                 function activityContextFunction(
                     ctx: ComponentContextPartial = {}
                 ) {
+                    // The component rendering this effect.
+                    const owner = getReader();
                     // An update re-renders on its own and carries the change
                     // up; a render from the parent is placed by the parent.
                     const renderEffect = (isUpdate: boolean) => {
                         const hook = devtoolsHook;
                         const startedAt = hook ? now() : 0;
                         const scopedAction = scopedActions.get(ctx);
-                        const templateTagValue =
-                            scopedAction &&
-                            scopedAction({ value: valueProp.value });
+                        // An update re-renders outside the owner's render;
+                        // its reads still belong to the owner.
+                        const previousReader = enterReader(owner);
+                        let templateTagValue;
+
+                        try {
+                            templateTagValue =
+                                scopedAction &&
+                                scopedAction({ value: valueProp.value });
+                        } finally {
+                            restoreReader(previousReader);
+                        }
                         const previousRoot = ctx.root;
 
                         ctx.root = textUpdater(
@@ -173,18 +189,28 @@ export const activity = <V, I = V>(
                 ? dispatchTransformRun((runUpdate) => runUpdate(initialValue))
                 : commit(initialValue),
         update(valueInput: I, forceUpdate = forceNow()) {
+            const reader = getReader();
+
             dispatchWithForce(forceUpdate, () =>
                 typeof transform === 'function'
                     ? // Dispatched as a run — supersession, ordering, timeout
                       // and the `settled()` signal all hang off the run.
-                      dispatchTransformRun((runUpdate, signal) =>
-                          transform({
-                              input: valueInput as ReadonlyInput<I>,
-                              signal,
-                              update: runUpdate,
-                              value: value()
-                          })
-                      )
+                      dispatchTransformRun((runUpdate, signal) => {
+                          // A transform's synchronous reads belong to the
+                          // component that dispatched the update.
+                          const previousReader = enterReader(reader);
+
+                          try {
+                              return transform({
+                                  input: valueInput as ReadonlyInput<I>,
+                                  signal,
+                                  update: runUpdate,
+                                  value: value()
+                              });
+                          } finally {
+                              restoreReader(previousReader);
+                          }
+                      })
                     : commit(valueInput as unknown as V)
             );
         },

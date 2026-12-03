@@ -9,6 +9,7 @@ import {
 } from './lib/context';
 import { devtoolsHook, now } from './lib/devtools/hook';
 import { recordComponent } from './lib/devtools/names';
+import { enterReader, restoreReader } from './lib/render-dependencies';
 import type {
     ComponentContextPartial,
     ComponentFactory,
@@ -166,14 +167,22 @@ export const component: ComponentFactory = <Props extends object = {}>(
              * );
              * ```
              */
-            const template = templateFunction(ctx.render!, {
-                ...inputProps,
-                ...lifeCycleHooks(ctx),
-                createRef: memoizedRefContext(ctx),
-                ctxRefs: () => (ctx.refs ?? noRefs).values(),
-                node: ctx.node!,
-                own: ownedValues.own
-            });
+            // Reads during this render are attributed to this instance.
+            const previousReader = enterReader(ctx);
+            let template;
+
+            try {
+                template = templateFunction(ctx.render!, {
+                    ...inputProps,
+                    ...lifeCycleHooks(ctx),
+                    createRef: memoizedRefContext(ctx),
+                    ctxRefs: () => (ctx.refs ?? noRefs).values(),
+                    node: ctx.node!,
+                    own: ownedValues.own
+                });
+            } finally {
+                restoreReader(previousReader);
+            }
 
             ownedValues.settle();
             ctx.registering &&= undefined;

@@ -11,6 +11,7 @@ import {
     formatDiagnostic
 } from '../globals/diagnostic-format';
 import { loomConsole } from '../globals/loom-console';
+import { enterReader, restoreReader } from '../render-dependencies';
 import { getContextRootAnchor, getShareableContext } from './helpers';
 
 // Holds reference to the life-cycle handlers for each component node.
@@ -345,6 +346,14 @@ const dispatchLifeCycle = (
     }
 
     state.value = event;
-    ctx[event]?.forEach((handler) => handler(ctx.root));
-    ctx.ref?.[event]?.(ctx.root);
+
+    // Reads made by a handler belong to its component.
+    const previousReader = enterReader(ctx);
+
+    try {
+        ctx[event]?.forEach((handler) => handler(ctx.root));
+        ctx.ref?.[event]?.(ctx.root);
+    } finally {
+        restoreReader(previousReader);
+    }
 };

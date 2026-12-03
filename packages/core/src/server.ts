@@ -5,7 +5,14 @@
 // dependency-free and the browser bundle untouched.
 export * from './boot-contract';
 export * from './dehydrate';
+export type {
+    RenderDependencies,
+    ResourceDependency,
+    VisitDependency
+} from './lib/render-dependencies';
+export type { VisitRequest } from './lib/visit-request';
 
+import { dehydrate, serializeState } from './dehydrate';
 import { _lifeCycles } from './lib/context/life-cycles';
 import {
     DomWindow,
@@ -21,11 +28,17 @@ import {
 import { loomConsole } from './lib/globals/loom-console';
 import { mount } from './lib/mount';
 import {
+    RenderDependencies,
+    startRecording,
+    stopRecording
+} from './lib/render-dependencies';
+import {
     boundedWait,
     getPendingCount,
     getPendingSubjects
 } from './lib/settlement';
 import { applyElementRegistrations } from './lib/templating/register-custom-element';
+import { VisitRequest, setVisitRequest } from './lib/visit-request';
 import { settled } from './settled';
 import type { ContextFunction } from './types';
 
@@ -52,6 +65,23 @@ export interface RenderToStringOptions {
      * `Infinity` to disable the bound. Ignored by `renderToStringSync`.
      */
     maxWait?: number;
+    /**
+     * The request the page is rendered for — a fetch `Request` or anything
+     * with `url` and `headers.get`. `visit()` reads its headers and cookies;
+     * without it every header and cookie read returns `undefined`. Its `url`
+     * is the render's URL when `url` is omitted.
+     */
+    request?: VisitRequest;
+}
+
+/** What `renderPage` resolves. */
+export interface RenderPageResult {
+    /** What the render read: visit input and resource keys, per component. */
+    dependencies: RenderDependencies;
+    /** The rendered markup, as `renderToString` returns it. */
+    html: string;
+    /** The dehydrated state, as `serializeState(dehydrate(window))` returns it. */
+    state: string;
 }
 
 const DEFAULT_URL = 'http://localhost/';
@@ -135,8 +165,16 @@ const createHistoryShim = (win: DomWindow) => {
 
 // Fills the gaps an injected window can leave relative to what loom resolves
 // through the provider seam.
-const normalizeWindow = (win: DomWindow, url?: string) => {
+const normalizeWindow = (
+    win: DomWindow,
+    {
+        request,
+        url = request?.url
+    }: Pick<RenderToStringOptions, 'request' | 'url'>
+) => {
     const looseWin = win as unknown as Record<string, unknown>;
+
+    setVisitRequest(win, request ?? null);
 
     if (url || !looseWin.location) {
         const locationLike = createLocationLike(url || DEFAULT_URL);
@@ -188,11 +226,11 @@ const normalizeWindow = (win: DomWindow, url?: string) => {
  */
 export const renderToStringSync = (
     app: ContextFunction,
-    { url, window: win }: RenderToStringOptions
+    { request, url, window: win }: RenderToStringOptions
 ): string => {
     const domWindow = win as DomWindow;
 
-    normalizeWindow(domWindow, url);
+    normalizeWindow(domWindow, { request, url });
 
     return withWindow(domWindow, () => {
         try {
@@ -220,11 +258,12 @@ let asyncRenderQueue: Promise<void> = Promise.resolve();
 
 const renderSettled = async (
     app: ContextFunction,
-    { maxWait = 4000, url, window: win }: RenderToStringOptions
+    { maxWait = 4000, request, url, window: win }: RenderToStringOptions,
+    onSettled?: (domWindow: DomWindow) => void
 ): Promise<string> => {
     const domWindow = win as DomWindow;
 
-    normalizeWindow(domWindow, url);
+    normalizeWindow(domWindow, { request, url });
 
     const exitWindow = enterWindow(domWindow);
 
@@ -256,11 +295,26 @@ const renderSettled = async (
                 })
             );
 
+        onSettled?.(domWindow);
+
         return body.innerHTML;
     } finally {
         exitWindow();
         _lifeCycles.release(domWindow.document);
     }
+};
+
+// Runs `render` in the async queue, keeping the queue alive whether or not it
+// succeeds.
+const enqueueRender = <T>(render: () => Promise<T>): Promise<T> => {
+    const chained = asyncRenderQueue.then(render);
+
+    asyncRenderQueue = chained.then(
+        () => undefined,
+        () => undefined
+    );
+
+    return chained;
 };
 
 /**
@@ -298,14 +352,48 @@ const renderSettled = async (
 export const renderToString = (
     app: ContextFunction,
     options: RenderToStringOptions
-): Promise<string> => {
-    const chained = asyncRenderQueue.then(() => renderSettled(app, options));
+): Promise<string> => enqueueRender(() => renderSettled(app, options));
 
-    // Keep the queue alive whether or not this render succeeds.
-    asyncRenderQueue = chained.then(
-        () => undefined,
-        () => undefined
-    );
+/**
+ * Renders a page in one call: the markup `renderToString` produces, the
+ * dehydrated state `serializeState(dehydrate(window))` produces, and what the
+ * render depended on. Dependencies are the `visit()` reads (except `path`),
+ * route `searchParams` reads and `resource` keys, each with the display name
+ * of the component that read it. Values are never recorded.
+ *
+ * ```ts
+ * const { html, state, dependencies } = await renderPage(App(), {
+ *     window,
+ *     url: request.url,
+ *     request
+ * });
+ * ```
+ *
+ * @param app The app's `ContextFunction` (a called `Component`).
+ * @param options See `RenderToStringOptions`.
+ * @returns The markup, the serialized state and the dependencies.
+ */
+export const renderPage = (
+    app: ContextFunction,
+    options: RenderToStringOptions
+): Promise<RenderPageResult> =>
+    enqueueRender(async () => {
+        const domWindow = options.window as DomWindow;
+        let dependencies: RenderDependencies | undefined;
 
-    return chained;
-};
+        startRecording(domWindow);
+
+        try {
+            const html = await renderSettled(app, options, (settledWindow) => {
+                dependencies = stopRecording(settledWindow);
+            });
+
+            return {
+                dependencies: dependencies!,
+                html,
+                state: serializeState(dehydrate(domWindow))
+            };
+        } finally {
+            dependencies ?? stopRecording(domWindow);
+        }
+    });

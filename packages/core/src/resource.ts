@@ -6,6 +6,7 @@
 import { getWindow } from './lib/dom';
 import { formatDiagnostic } from './lib/globals/diagnostic-format';
 import { loomConsole } from './lib/globals/loom-console';
+import { recordRead } from './lib/render-dependencies';
 import { STATE_FORMAT_VERSION, getResourceCache } from './lib/resource-cache';
 import type { SerializedStateEnvelope } from './types';
 
@@ -114,6 +115,9 @@ export const resource = <ResourceValue>(
 ): Promise<ResourceValue> => {
     const cache = getResourceCache(getWindow());
     const existing = cache.get(key);
+
+    // Recorded hit or miss: the page depends on the key either way.
+    recordRead(true, key);
 
     if (existing) {
         return existing.promise as Promise<ResourceValue>;

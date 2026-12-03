@@ -11,6 +11,7 @@ import {
     hasWindow
 } from './lib/dom';
 import { whenHydrationIdle } from './lib/hydrating-roots';
+import { recordRead } from './lib/render-dependencies';
 import { loadRouteAssets } from './lib/route-assets';
 import { boundedWait } from './lib/settlement';
 import { settled } from './settled';
@@ -116,6 +117,8 @@ class RouteSnapshot implements RouteValue {
     }
 
     get searchParams() {
+        recordRead(false, 'search');
+
         return new URLSearchParams(this.raw.search);
     }
 }

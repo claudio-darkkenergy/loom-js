@@ -19,6 +19,7 @@ export * from './resource';
 export * from './router';
 export * from './settled';
 export * from './simple';
+export * from './visit';
 export type {
     ActivityEffect,
     ActivityEffectAction,
