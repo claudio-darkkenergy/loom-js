@@ -1,5 +1,11 @@
 # @loom-js/create
 
+## 0.1.4
+
+### Patch Changes
+
+- 8458f45: The server template's `prerenderRoute` forwards the build's options to `renderPage`, so per-visit subtrees can be split out as holes.
+
 ## 0.1.3
 
 ### Patch Changes
