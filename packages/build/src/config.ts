@@ -58,7 +58,16 @@ export interface RenderOptions {
      * covers paths `prerender.routes` doesn't return.
      */
     routes?: Record<string, RenderMode>;
+    /**
+     * How a shell's include markers become hole content: `'client'`
+     * (default; `hydrate` fetches them), `'ssi'` (nginx) or `'esi'` (Varnish,
+     * Fastly, Akamai). Every mode uses the same fragment URLs.
+     */
+    stitch?: StitchMode;
 }
+
+/** The syntax a shell's include markers are written in. */
+export type StitchMode = 'client' | 'ssi' | 'esi';
 
 /** A visit read a render recorded: `header:<name>`, `cookie:<name>` or `search`. */
 export interface VisitDependency {
@@ -78,6 +87,18 @@ export interface RenderDependencies {
     visit: VisitDependency[];
 }
 
+/** One hole of a route's render, as `renderPage({ holes: true })` returns it. */
+export interface RenderHole extends RenderDependencies {
+    component: string;
+    id: string;
+}
+
+/** What the build asks of a render, forwarded to `renderPage`. */
+export interface PrerenderRouteOptions {
+    /** Mark and report holes. */
+    holes: boolean;
+}
+
 /**
  * Resolves the resource keys one content event changed, from that source's
  * own request (a CMS webhook, for example). Runs in the server handler.
@@ -92,12 +113,14 @@ export type ChangeSource = (request: Request) => string[] | Promise<string[]>;
 export interface PrerenderBundle {
     /**
      * Renders one route. `request` is the request the page is rendered for:
-     * anonymous (URL only) at build time and for reactive paths.
+     * anonymous (URL only) at build time and for reactive paths. Spread
+     * `options` into `renderPage` so the build can split holes out.
      */
     prerenderRoute: (
         url: string,
         window: object,
-        request: Request
+        request: Request,
+        options: PrerenderRouteOptions
     ) => Promise<PrerenderOutput> | PrerenderOutput;
     /** Named content sources, each served at `/_loom/changes/<name>`. */
     changeSources?: Record<string, ChangeSource>;
@@ -114,6 +137,10 @@ export interface PrerenderOutput {
      * treated as depending on nothing.
      */
     dependencies?: RenderDependencies;
+    /** The render's holes, when the entry forwarded `holes: true`. */
+    holes?: RenderHole[];
+    /** What was read outside every hole, when the entry forwarded `holes: true`. */
+    shell?: RenderDependencies;
 }
 
 /** A prerendered route's own head metadata; fields left out keep the shell's. */

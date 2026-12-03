@@ -1,10 +1,13 @@
 // `loom serve`: runs an existing build as a reference CDN. Files first, then
-// the server handler, then the root shell. Reactive responses are cached by
-// path and purged when an authorized changes response reports one of their
-// tags, so the render → tag → change → purge loop runs without a host.
-import type { ResolvedConfig } from './config';
+// the server handler, then the root shell. Reactive pages and shared
+// fragments are cached by URL and purged when an authorized changes response
+// reports one of their tags; SSI and ESI includes are stitched like nginx or
+// a CDN would, so every loop runs without a host.
+import type { ResolvedConfig, StitchMode } from './config';
 import type { ServerHandler } from './handler-runtime';
 import { CHANGES_PREFIX } from './handler-runtime';
+import { FRAGMENT_PREFIX } from './holes';
+import { MANIFEST_FILE, type RenderManifest } from './manifest';
 import { ROOT_SHELL_FILE } from './prerender';
 import { HANDLER_FILE } from './server-handler';
 import { access, readFile, stat } from 'node:fs/promises';
@@ -44,6 +47,25 @@ export interface ServeHandle {
     cachedPaths: () => string[];
     stop: () => Promise<void>;
 }
+
+// The include syntax each stitch mode writes; `client` markers pass through.
+const INCLUDE_PATTERNS: Partial<Record<StitchMode, RegExp>> = {
+    esi: /<esi:include src="(?<url>[^"]+)" onerror="continue"\/><esi:remove>(?<fallback>[\s\S]*?)<\/esi:remove>/g,
+    ssi: /<!--# block name="(?<id>[^"]+)" -->(?<fallback>[\s\S]*?)<!--# endblock --><!--# include virtual="(?<url>[^"]+)" stub="\k<id>" -->/g
+};
+
+// The stitch mode the build wrote shells in.
+const stitchModeOf = async (outDir: string): Promise<StitchMode> => {
+    try {
+        const manifest = JSON.parse(
+            await readFile(path.join(outDir, MANIFEST_FILE), 'utf8')
+        ) as Partial<RenderManifest>;
+
+        return manifest.stitch ?? 'client';
+    } catch {
+        return 'client';
+    }
+};
 
 const exists = (filePath: string) =>
     access(filePath).then(
@@ -151,30 +173,33 @@ export const serve = async (
         }
     };
 
+    const stitch = await stitchModeOf(outDir);
+
+    // Every handler response goes through here, keyed by path and query.
     const respondFromHandler = async (
-        request: IncomingMessage,
-        pathname: string,
-        origin: string
-    ) => {
+        request: Request,
+        cacheKey: string
+    ): Promise<CachedResponse | undefined> => {
         if (!handler) {
             return undefined;
         }
 
-        const cached = request.method === 'GET' && cache.get(pathname);
+        const { pathname } = new URL(request.url);
+        const cached = request.method === 'GET' && cache.get(cacheKey);
 
         if (cached) {
             return {
                 ...cached,
-                headers: [...cached.headers, ['x-loom-cache', 'hit']] as [
-                    string,
-                    string
-                ][]
+                headers: [...cached.headers, ['x-loom-cache', 'hit']]
             };
         }
 
-        const handled = await handler.fetch(await toRequest(request, origin));
+        const handled = await handler.fetch(request);
+        const isLoomPath =
+            pathname.startsWith(CHANGES_PREFIX) ||
+            pathname.startsWith(FRAGMENT_PREFIX);
 
-        if (handled.status === 404 && !pathname.startsWith(CHANGES_PREFIX)) {
+        if (handled.status === 404 && !isLoomPath) {
             return undefined;
         }
 
@@ -192,51 +217,112 @@ export const serve = async (
             handled.status === 200 &&
             /s-maxage=/.test(handled.headers.get('cache-control') ?? '')
         ) {
-            cache.set(pathname, entry);
+            cache.set(cacheKey, entry);
         }
 
         return entry;
     };
 
+    // Replaces SSI or ESI includes with their fragments, fetched with the
+    // page request's headers, as nginx or a CDN would.
+    const stitchIncludes = async (html: string, pageRequest: Request) => {
+        const pattern = INCLUDE_PATTERNS[stitch];
+
+        if (!pattern) {
+            return html;
+        }
+
+        const matches = Array.from(html.matchAll(pattern));
+        const contents = await Promise.all(
+            matches.map(async (match) => {
+                const { fallback, url } = match.groups!;
+                const fragmentUrl = new URL(url!, pageRequest.url);
+                const fragment = await respondFromHandler(
+                    new Request(fragmentUrl, { headers: pageRequest.headers }),
+                    `${fragmentUrl.pathname}${fragmentUrl.search}`
+                );
+
+                return fragment?.status === 200
+                    ? fragment.body.toString()
+                    : fallback!;
+            })
+        );
+        let index = 0;
+
+        return html.replace(pattern, () => contents[index++]!);
+    };
+
+    const sendHtml = async (
+        response: ServerResponse,
+        entry: Omit<CachedResponse, 'tags'>,
+        pageRequest: Request
+    ) =>
+        send(response, {
+            ...entry,
+            body: Buffer.from(
+                await stitchIncludes(entry.body.toString(), pageRequest)
+            )
+        });
+
     const server = createServer((request, response) => {
         const origin = `http://${request.headers.host ?? 'localhost'}`;
-        const pathname = new URL(request.url ?? '/', origin).pathname;
+        const { pathname, search } = new URL(request.url ?? '/', origin);
 
         void (async () => {
+            const fetchRequest = await toRequest(request, origin);
             const file =
                 request.method === 'GET' || request.method === 'HEAD'
                     ? await fileFor(outDir, pathname)
                     : undefined;
 
             if (file) {
-                send(response, {
+                const entry = {
                     body: await readFile(file),
                     headers: [
                         [
                             'content-type',
                             CONTENT_TYPES[path.extname(file)] ??
                                 'application/octet-stream'
-                        ]
+                        ] as [string, string]
                     ],
                     status: 200
-                });
+                };
+
+                await (file.endsWith('.html')
+                    ? sendHtml(response, entry, fetchRequest)
+                    : send(response, entry));
 
                 return;
             }
 
-            const handled = await respondFromHandler(request, pathname, origin);
+            const handled = await respondFromHandler(
+                fetchRequest,
+                `${pathname}${search}`
+            );
 
             if (handled) {
-                send(response, handled);
+                const isHtml = /text\/html/.test(
+                    handled.headers.find(
+                        ([name]) => name === 'content-type'
+                    )?.[1] ?? ''
+                );
+
+                await (isHtml && !pathname.startsWith(FRAGMENT_PREFIX)
+                    ? sendHtml(response, handled, fetchRequest)
+                    : send(response, handled));
 
                 return;
             }
 
-            send(response, {
-                body: await readFile(fallbackPath),
-                headers: [['content-type', CONTENT_TYPES['.html']!]],
-                status: 200
-            });
+            await sendHtml(
+                response,
+                {
+                    body: await readFile(fallbackPath),
+                    headers: [['content-type', CONTENT_TYPES['.html']!]],
+                    status: 200
+                },
+                fetchRequest
+            );
         })().catch((error: unknown) => {
             console.error('[loom serve]', error);
             response.writeHead(500).end('Internal Server Error');

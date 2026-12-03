@@ -14,6 +14,17 @@ type ServerRenderable = Parameters<typeof renderPage>[0];
 /**
  * Renders one route: its markup, the state the client primes from, and what
  * it read, which `loom build` uses to choose the route's render mode.
+ * `options` asks for holes: subtrees that vary per visit, served apart.
  */
-export const prerenderRoute = (url: string, window: object, request: Request) =>
-    renderPage(App() as unknown as ServerRenderable, { request, url, window });
+export const prerenderRoute = (
+    url: string,
+    window: object,
+    request: Request,
+    options?: { holes: boolean }
+) =>
+    renderPage(App() as unknown as ServerRenderable, {
+        ...options,
+        request,
+        url,
+        window
+    });

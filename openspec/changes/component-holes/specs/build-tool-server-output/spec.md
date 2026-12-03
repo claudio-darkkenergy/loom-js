@@ -1,0 +1,44 @@
+## MODIFIED Requirements
+
+### Requirement: A fetch handler is emitted when a path renders on request
+
+When any route or rule selects `server` or `reactive`, or any route has a hole, a production build SHALL emit `server/handler.js` under `outDir`, an ES module whose default export has `fetch(request): Promise<Response>`. It SHALL render through the same prerender bundle the build used, into the path's section shell, and SHALL run `prerender.setup` once before its first render. A server path SHALL pass the request to `prerenderRoute` and render whole. A reactive path SHALL pass an anonymous request: the request URL with no headers or cookies. A reactive render that records a visit dependency outside its holes SHALL be served with `Cache-Control: no-store` and the read logged.
+
+#### Scenario: Per-request render
+
+- **WHEN** `/account` is server and the handler receives two requests with different `accept-language` headers that the page renders
+- **THEN** each response's HTML contains its own request's value and a populated state script
+
+#### Scenario: Reactive renders are anonymous
+
+- **WHEN** the first request for reactive `/docs/a` after a deploy carries a session cookie, and `prerenderRoute` reads the request's `cookie` header directly
+- **THEN** the cached response contains nothing derived from that cookie
+
+#### Scenario: Visit read on a reactive path
+
+- **WHEN** a reactive path's render records `cookie:session` outside every hole, for example on a path no probe covered
+- **THEN** the response is served with `Cache-Control: no-store` and the read is logged with the path and component
+
+#### Scenario: Static shells with holes
+
+- **WHEN** every route selects static and `/` has one hole
+- **THEN** `index.html` is written as a shell with an include marker and `server/handler.js` is emitted
+
+#### Scenario: No handler for an all-static build
+
+- **WHEN** every route selects static or client and no route has a hole
+- **THEN** `server/handler.js` is not emitted
+
+### Requirement: The handler owns only server and reactive paths
+
+The handler SHALL respond only to paths whose mode is `server` or `reactive`, to `/_loom/changes/<source>` and to `/_loom/fragment/*`, and SHALL return 404 for every other path, so hosts serve static files and the shell fallback themselves. Reactive routes SHALL NOT be written as public `index.html` files, so a host never serves a file in their place.
+
+#### Scenario: Static path not owned
+
+- **WHEN** the handler receives a request for a static route
+- **THEN** it returns 404 without rendering
+
+#### Scenario: Fragment of a static route
+
+- **WHEN** `/` is static with hole `AccountMenu-0` and the handler receives `/_loom/fragment/private/AccountMenu-0/`
+- **THEN** it renders the fragment for `/`

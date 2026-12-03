@@ -478,7 +478,6 @@ describe('production build with render modes', () => {
         for (const file of [
             'docs/a/index.html',
             'docs/b/index.html',
-            'account/index.html',
             'locale/index.html',
             'editor/index.html'
         ]) {
@@ -488,10 +487,10 @@ describe('production build with render modes', () => {
             );
         }
 
-        // The section shell survives for the handler and the fallback.
+        // A page whose only visit read is a hole stays static.
         assert.match(
-            await read(outDir, 'account/shell.html'),
-            /<div id="loom-app"[^>]*><\/div>/
+            await read(outDir, 'account/index.html'),
+            /<!--loom-include:\/_loom\/fragment\/private\/AccountMenu-0\/account-->/
         );
 
         const manifest = JSON.parse(await read(outDir, 'server/manifest.json'));
@@ -507,19 +506,23 @@ describe('production build with render modes', () => {
             routes['/docs/a'].dependencies.resources
                 .map(({ key }) => key)
                 .sort(),
-            ['nav:docs', 'page:a']
+            ['nav:docs', 'page:a', 'posts:latest', 'user:me']
         );
         assert.deepEqual(
             {
                 mode: routes['/account'].mode,
                 source: routes['/account'].source
             },
-            { mode: 'server', source: 'auto' }
+            { mode: 'static', source: 'auto' }
         );
         assert.deepEqual(routes['/account'].dependencies.visit, [
             { component: 'AccountMenu', name: 'cookie:session' }
         ]);
         assert.equal(routes['/locale'].mode, 'server');
+        assert.deepEqual(routes['/locale'].dependencies.visit, [
+            { component: 'App', name: 'header:accept-language' }
+        ]);
+        assert.deepEqual(routes['/locale'].holes, []);
         assert.equal(routes['/editor'], undefined);
         assert.deepEqual(patterns['/docs/*'], {
             mode: 'reactive',
@@ -555,10 +558,10 @@ describe('production build with render modes', () => {
         await assert.rejects(
             build(
                 await resolveRenderApp(outDir, {
-                    render: { routes: { '/account': 'static' } }
+                    render: { routes: { '/locale': 'static' } }
                 })
             ),
-            /\/account.*cookie:session in AccountMenu/
+            /\/locale.*header:accept-language in App/
         );
     });
 
@@ -662,14 +665,14 @@ describe('loom serve', () => {
 
     it('serves files, request-rendered paths and the root shell', async () => {
         const home = await get('/');
-        const account = await get('/account', { cookie: 'session=abc' });
+        const locale = await get('/locale', { 'accept-language': 'fr' });
         const unknown = await get('/unknown');
 
         assert.match(await home.text(), /<h1>\/<\/h1>/);
-        assert.match(await account.text(), /signed in/);
-        assert.equal(account.headers.get('cache-control'), 'private, no-store');
+        assert.match(await locale.text(), /locale: fr/);
+        assert.equal(locale.headers.get('cache-control'), 'private, no-store');
         assert.match(await unknown.text(), /<div id="loom-app"[^>]*><\/div>/);
-        assert.ok(!server.cachedPaths().includes('/account'));
+        assert.ok(!server.cachedPaths().includes('/locale'));
     });
 
     it('re-renders only the pages a change touches', async () => {

@@ -14,8 +14,18 @@ export const markSetup = () => {
 
 export const setupCount = () => setupRuns;
 
-export const prerenderRoute = (url: string, window: object, request: Request) =>
-    renderPage(App() as unknown as ServerRenderable, { request, url, window });
+export const prerenderRoute = (
+    url: string,
+    window: object,
+    request: Request,
+    options?: { holes: boolean }
+) =>
+    renderPage(App() as unknown as ServerRenderable, {
+        ...options,
+        request,
+        url,
+        window
+    });
 
 // Two sources that converge on `nav:docs`.
 export const changeSources = {

@@ -5,8 +5,11 @@ import type {
     RenderDependencies,
     RenderMode,
     RenderOptions,
+    StitchMode,
     VisitDependency
 } from './config';
+
+export const STITCH_MODES: readonly StitchMode[] = ['client', 'ssi', 'esi'];
 
 export const RENDER_MODES: readonly RenderMode[] = [
     'static',
@@ -37,7 +40,13 @@ const isRenderMode = (mode: unknown): mode is RenderMode =>
 export const validateRenderOptions = (
     render: RenderOptions = {}
 ): Required<RenderOptions> => {
-    const { mode = 'auto', routes = {} } = render;
+    const { mode = 'auto', routes = {}, stitch = 'client' } = render;
+
+    if (!STITCH_MODES.includes(stitch)) {
+        throw new Error(
+            `[loom] unknown render.stitch ${JSON.stringify(stitch)} — use ${STITCH_MODES.map((name) => `"${name}"`).join(', ')}.`
+        );
+    }
 
     if (mode !== 'auto' && !isRenderMode(mode)) {
         throw new Error(
@@ -59,7 +68,7 @@ export const validateRenderOptions = (
         }
     }
 
-    return { mode, routes };
+    return { mode, routes, stitch };
 };
 
 /**
@@ -127,11 +136,13 @@ const listKeys = (keys: string[]) =>
         : keys.join(', ');
 
 /**
- * Selects an enumerated route's mode from its probe's dependencies. An
- * explicit `static` or `reactive` that the probe contradicts (a visit read)
- * fails, naming the route, each read and its component.
+ * Selects an enumerated route's mode from its probe's dependencies outside
+ * its holes. An explicit `static` or `reactive` that the probe contradicts
+ * (a visit read outside every hole) fails, naming the route, each read and
+ * its component.
  * @param route The route path.
- * @param dependencies What the probe read.
+ * @param dependencies What the probe read outside its holes (all of it, for
+ *      a render without holes).
  * @param render The resolved `render` config.
  * @param hasChangeSources Whether the bundle exports a content source.
  */

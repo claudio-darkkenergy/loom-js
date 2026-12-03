@@ -1,8 +1,13 @@
 // `server/manifest.json`: every enumerated route and `render.routes` pattern
 // with its mode, how it was chosen and what it read. Adapters and the server
 // handler read it; visit values never reach it, only names.
-import type { RenderDependencies, RenderMode, ResolvedConfig } from './config';
-import type { RenderedRoute } from './prerender';
+import type {
+    RenderDependencies,
+    RenderMode,
+    ResolvedConfig,
+    StitchMode
+} from './config';
+import type { RenderedHole, RenderedRoute } from './prerender';
 import type { ModeSource } from './render-modes';
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -12,6 +17,8 @@ export const MANIFEST_FILE = 'server/manifest.json';
 
 export interface ManifestRoute {
     dependencies: RenderDependencies;
+    /** The route's holes, each with its cache class. */
+    holes: RenderedHole[];
     mode: RenderMode;
     reason: string;
     /** The configured route whose shell the route renders into. */
@@ -31,6 +38,8 @@ export interface RenderManifest {
     build: string;
     /** The content source names the bundle exports. */
     changeSources: string[];
+    /** The syntax shells' include markers are written in. */
+    stitch: StitchMode;
     patterns: Record<string, ManifestPattern>;
     routes: Record<string, ManifestRoute>;
     version: 1;
@@ -51,6 +60,7 @@ export const createManifest = (
 ): RenderManifest => ({
     build: randomUUID().slice(0, 8),
     changeSources,
+    stitch: config.render.stitch,
     patterns: Object.fromEntries(
         Object.entries(config.render.routes).map(([pattern, mode]) => {
             const prefix = pattern.endsWith('/*')
@@ -64,19 +74,21 @@ export const createManifest = (
         })
     ),
     routes: Object.fromEntries(
-        rendered.map(({ dependencies, mode, reason, route, shell, source }) => [
-            route,
-            { dependencies, mode, reason, shell, source }
-        ])
+        rendered.map(
+            ({ dependencies, holes, mode, reason, route, shell, source }) => [
+                route,
+                { dependencies, holes, mode, reason, shell, source }
+            ]
+        )
     ),
     version: 1
 });
 
-/** Whether any route or pattern renders on request. */
+/** Whether any route or pattern renders on request, or any route has a hole. */
 export const needsHandler = ({ patterns, routes }: RenderManifest) =>
     [...Object.values(routes), ...Object.values(patterns)].some(
         ({ mode }) => mode === 'server' || mode === 'reactive'
-    );
+    ) || Object.values(routes).some(({ holes }) => holes.length > 0);
 
 /** Writes the manifest under `outDir`. */
 export const writeManifest = async (

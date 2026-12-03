@@ -155,8 +155,12 @@ export const configureTransport = (token: string) => setApiToken(token);
 export const listPages = async (): Promise<string[]> => fetchPageSlugs();
 
 // The one required export.
-export const prerenderRoute = (url: string, window: object, request: Request) =>
-    renderPage(App(), { request, url, window });
+export const prerenderRoute = (
+    url: string,
+    window: object,
+    request: Request,
+    options?: { holes: boolean }
+) => renderPage(App(), { ...options, request, url, window });
 ```
 
 A `prerenderRoute` that returns only `{ html, state }` still works. Its routes count as depending on nothing, so they're always `static`.
@@ -283,9 +287,9 @@ Component names in reasons come from each component's display name: its `name` o
 
 ### The server handler
 
-When any route or rule is `server` or `reactive`, the build emits `server/handler.js`, an ES module whose default export has `fetch(request)`. It bundles the prerender entry, your config's `setup` and `meta` hooks, the shells, the manifest and linkedom, so it needs no `node_modules` at runtime. It runs `setup` once before its first render.
+When any route or rule is `server` or `reactive`, or any route has a [hole](#holes-and-fragments), the build emits `server/handler.js`, an ES module whose default export has `fetch(request)`. It bundles the prerender entry, your config's `setup` and `meta` hooks, the shells, the manifest and linkedom, so it needs no `node_modules` at runtime. It runs `setup` once before its first render.
 
-The handler answers only `server` and `reactive` paths and `/_loom/changes/<source>`. Everything else is a 404, so your host serves static files and the shell fallback itself. Reactive routes are never written as files, because a host serves files before functions.
+The handler answers only `server` and `reactive` paths, `/_loom/changes/<source>` and `/_loom/fragment/*`. Everything else is a 404, so your host serves static files and the shell fallback itself. Reactive routes are never written as files, because a host serves files before functions.
 
 | Response | `Cache-Control` |
 | --- | --- |
@@ -293,7 +297,7 @@ The handler answers only `server` and `reactive` paths and `/_loom/changes/<sour
 | `reactive` | `public, max-age=0, s-maxage=31536000`, plus `Cache-Tag` |
 | A render that throws (500) | `no-store` |
 
-A `server` render gets the visitor's request. A `reactive` render gets the URL only, so nothing about one visitor ends up in a page the CDN shares. If a reactive render records a visit read anyway (on a path no probe covered, for example), the response is served `no-store` and the read is logged, so you can make that route `server`.
+A `server` render gets the visitor's request. A `reactive` render gets the URL only, so nothing about one visitor ends up in a page the CDN shares. A `server` route always renders whole, without holes. If a reactive render records a visit read outside its holes anyway (on a path no probe covered, for example), the response is served `no-store` and the read is logged, so you can make that route `server`.
 
 ## Content changes
 
@@ -331,6 +335,39 @@ Each reactive response's `Cache-Tag` comes from its own render: one tag per reso
 Map events to keys generously. A source that reports too few keys leaves pages stale until the next deploy. Publishing a new docs topic changes the listing every docs page reads through its nav, so every docs page is purged, which is correct.
 
 `loom serve` runs the whole loop locally. It serves files, then the handler, then the root shell, caches reactive responses in memory by path, and purges the ones whose tags an authorized changes response reports. Point a test webhook at it, publish, and watch exactly the affected pages render again.
+
+## Holes and fragments
+
+A `visit()` read makes a page per-visit, but usually only a small part of it varies: an account menu, a cart badge. The build splits that part out as a hole and caches the rest. It passes `{ holes: true }` as `prerenderRoute`'s fourth argument, and [`renderPage`](/docs/server-rendering#holes) marks the outermost component instance that read the visit. Selection then looks only at what was read outside the holes, so a docs page with a signed-in account menu can still be `static` or `reactive`.
+
+```
+> /docs/a → reactive (reads page:a, nav:docs) holes: AccountMenu-0 private (cookie:session), LatestPosts-0 shared
+```
+
+The page around the holes is the shell. It's always rendered without the visitor's headers or cookies, and each hole in it becomes an include marker wrapping that hole's anonymous render as fallback. A shell's state script carries only the resources read outside its holes, and a reactive shell's `Cache-Tag` covers only those keys.
+
+Each hole is served at its own fragment URL, `/_loom/fragment/<class>/<id><page path>`, with the page's query string kept. The class depends on what the hole read:
+
+| Class | When | Rendered | `Cache-Control` |
+| --- | --- | --- | --- |
+| `private` | The hole read a header or cookie | With the visitor's request | `private, no-store` |
+| `shared` | Anything else | From the URL alone | `public, max-age=0, s-maxage=31536000`, plus `Cache-Tag` for the keys read inside the hole |
+
+A shared fragment is purged on its own keys, through the same [changes endpoint](#content-changes) as pages: a change to `posts:latest` purges every page's `LatestPosts-0` fragment and no shell. A request that claims `shared` for a hole that reads a cookie is rendered anonymously and served `no-store`, so the class in the URL can't leak anything. A hole id the page no longer renders is a 404, and the stitcher keeps the fallback.
+
+A fragment response is the hole's markup followed by a state script with the resources read inside the hole. Each fragment request renders the whole page and extracts the hole, so a route with more than eight holes is flagged in the report. Put `hole: true` on a shared ancestor to merge them into one.
+
+`render.stitch` picks how markers become content. Every mode writes the same fragment URLs:
+
+| `render.stitch` | Marker written | Stitched by |
+| --- | --- | --- |
+| `'client'` (default) | `<!--loom-include:URL-->fallback<!--/loom-include-->` | [`hydrate`](/docs/server-rendering#holes), before it renders. Works on any static host. |
+| `'ssi'` | An nginx `block` holding the fallback, then `<!--# include virtual="URL" stub="…" -->` | nginx with `ssi on` |
+| `'esi'` | `<esi:include src="URL" onerror="continue"/>`, then the fallback in `<esi:remove>` | Varnish, Fastly, Akamai |
+
+When SSI or ESI stitches a page, the hole-state scripts arrive inline and `hydrate` only primes them. If a stitch fails, the fallback stays and the client render replaces it.
+
+`loom serve` stitches like the configured host: it processes SSI and ESI includes before sending a page, and passes client markers through. It caches shared fragments by URL with their tags, and never caches private ones.
 
 ## TypeScript
 

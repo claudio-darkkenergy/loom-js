@@ -12,6 +12,13 @@ import type {
     RenderDependencies,
     ResolvedConfig
 } from './config';
+import {
+    classOf,
+    type HoleClass,
+    MAX_QUIET_HOLES,
+    stitchShell,
+    trimState
+} from './holes';
 import { createManifest, needsHandler, writeManifest } from './manifest';
 import { type ModeSelection, explicitModeOf, selectMode } from './render-modes';
 import { applyRouteMeta } from './route-meta';
@@ -190,26 +197,61 @@ export const runSetup = async (
     await hooksOf(config).setup?.(bundle);
 };
 
+/** A hole of a rendered route, with its cache class. */
+export interface RenderedHole {
+    class: HoleClass;
+    component: string;
+    dependencies: RenderDependencies;
+    id: string;
+}
+
 /** One rendered route: its selection, its shell and what it read. */
 export interface RenderedRoute extends ModeSelection {
     dependencies: RenderDependencies;
+    /** Its holes; empty for a server route, which renders whole. */
+    holes: RenderedHole[];
     route: string;
     /** The configured route whose shell it renders into. */
     shell: string;
 }
 
+const describeHole = ({ class: holeClass, dependencies, id }: RenderedHole) =>
+    `${id} ${holeClass}${dependencies.visit.length ? ` (${dependencies.visit.map(({ name }) => name).join(', ')})` : ''}`;
+
+const holesNote = (holes: RenderedHole[]) => {
+    if (!holes.length) {
+        return '';
+    }
+
+    const listed = holes.slice(0, 3).map(describeHole).join(', ');
+    const more = holes.length > 3 ? ` +${holes.length - 3} more` : '';
+    const flag =
+        holes.length > MAX_QUIET_HOLES
+            ? ` — ${holes.length} holes render the page ${holes.length} times per view; set \`hole: true\` on a shared ancestor to merge them`
+            : '';
+
+    return ` holes: ${listed}${more}${flag}`;
+};
+
 const reportLine = (
     route: string,
     { mode, reason, source }: ModeSelection,
     dependencies: RenderDependencies,
+    holes: RenderedHole[],
     written?: string
 ) => {
+    const keys = Array.from(
+        new Set(dependencies.resources.map(({ key }) => key))
+    );
     const unpurgeable =
-        mode === 'reactive' && !dependencies.resources.length
+        mode === 'reactive' && !keys.length
             ? ' — reads no resources, so only a deploy refreshes it'
             : '';
+    // An explicit reactive route still says what purges it.
+    const explicitReads =
+        mode === 'reactive' && keys.length ? `; reads ${keys.join(', ')}` : '';
 
-    return `> ${route} → ${mode} (${source === 'auto' ? reason : `explicit: ${reason}`})${unpurgeable}${written ? ` -> ${written}` : ''}`;
+    return `> ${route} → ${mode} (${source === 'auto' ? reason : `explicit: ${reason}${explicitReads}`})${unpurgeable}${holesNote(holes)}${written ? ` -> ${written}` : ''}`;
 };
 
 /**
@@ -300,24 +342,41 @@ export const renderRoutes = async (
         onStep('render');
 
         // The probe: an anonymous request, so a per-visit read shows up as a
-        // dependency rather than as one visitor's data.
+        // dependency rather than as one visitor's data. Dev renders whole.
         const output = await bundle.prerenderRoute(
             url,
             freshWindow(),
-            new Request(url)
+            new Request(url),
+            { holes: isProduction }
         );
         const dependencies = output.dependencies ?? NO_DEPENDENCIES;
 
         checkOutput(route, output);
 
+        const shellReads = output.shell ?? dependencies;
         const selection = selectMode(
             route,
-            dependencies,
+            shellReads,
             config.render,
             hasChangeSources
         );
+        // A server route renders whole, so it has no holes.
+        const probeHoles =
+            selection.mode === 'server' ? [] : (output.holes ?? []);
+        const holes = probeHoles.map((hole) => ({
+            class: classOf(hole),
+            component: hole.component,
+            dependencies: { resources: hole.resources, visit: hole.visit },
+            id: hole.id
+        }));
 
-        rendered.push({ ...selection, dependencies, route, shell: shellRoute });
+        rendered.push({
+            ...selection,
+            dependencies,
+            holes,
+            route,
+            shell: shellRoute
+        });
         onStep('validate');
         await hooks.validate?.(route, output, bundle);
 
@@ -327,7 +386,7 @@ export const renderRoutes = async (
         // files before functions.
         if (isProduction && selection.mode !== 'static') {
             await rm(outPath, { force: true });
-            console.info(reportLine(route, selection, dependencies));
+            console.info(reportLine(route, selection, shellReads, holes));
             continue;
         }
 
@@ -341,16 +400,32 @@ export const renderRoutes = async (
         await mkdir(path.dirname(outPath), { recursive: true });
         await writeFile(
             outPath,
-            injectPrerender(routeShell, {
-                appHtml: output.html,
-                stateJson: output.state
-            })
+            injectPrerender(
+                routeShell,
+                probeHoles.length
+                    ? {
+                          appHtml: stitchShell(
+                              output.html,
+                              probeHoles,
+                              config.render.stitch,
+                              route
+                          ),
+                          // Hole-only keys stay out, so a failed stitch
+                          // fetches them instead of priming anonymous data.
+                          stateJson: trimState(
+                              output.state,
+                              shellReads.resources.map(({ key }) => key)
+                          )
+                      }
+                    : { appHtml: output.html, stateJson: output.state }
+            )
         );
         console.info(
             reportLine(
                 route,
                 selection,
-                dependencies,
+                shellReads,
+                holes,
                 path.relative(outDir, outPath)
             )
         );

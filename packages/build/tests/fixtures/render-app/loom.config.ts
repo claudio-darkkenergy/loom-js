@@ -1,9 +1,9 @@
 import { defineConfig } from '@loom-js/build';
 
-// Render-mode selection end to end: a static home, reactive docs topics
-// (resource reads plus content sources), server pages that read a cookie and
-// a header, an explicit client route, and a reactive rule for docs topics
-// published after the build.
+// Render modes and holes end to end: a static home, reactive docs topics
+// with a private and a shared hole, a static page whose only visit read is a
+// hole, a twelve-hole list, a server page whose root reads a header, an
+// explicit client route, and a reactive rule for topics published later.
 export default defineConfig({
     entry: './src/bootstrap.ts',
     prerender: {
@@ -13,6 +13,7 @@ export default defineConfig({
             '/docs/a',
             '/docs/b',
             '/account',
+            '/list',
             '/locale',
             '/editor'
         ],

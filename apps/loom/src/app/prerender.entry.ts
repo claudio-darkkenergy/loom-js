@@ -224,10 +224,17 @@ export const docsContentResourceKey = (topicSlug: string) =>
 
 /**
  * Renders one route: its markup, dehydrated state and what it read. The
- * build picks each route's render mode from the dependencies.
+ * build picks each route's render mode from the dependencies, and passes
+ * `options` so per-visit subtrees can be split out as holes.
  */
-export const prerenderRoute = (url: string, window: object, request: Request) =>
+export const prerenderRoute = (
+    url: string,
+    window: object,
+    request: Request,
+    options?: { holes: boolean }
+) =>
     renderPage(App() as unknown as ServerRenderable, {
+        ...options,
         // Build-time Contentful calls get extra slack; the runner's output
         // validation catches a route that still couldn't settle.
         maxWait: 15000,

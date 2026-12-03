@@ -1,4 +1,5 @@
-// Pages that read different things, so each selects a different mode.
+// Pages that read different things, so each selects a different mode and
+// a different set of holes.
 import {
     activity,
     component,
@@ -9,18 +10,48 @@ import {
 
 import { nextRender } from './renders';
 
+// A private hole: reads a cookie, and loads the visitor through a resource
+// so the client render can prime it.
 const AccountMenu = component(
-    (html) => html`
-        <nav>${visit().cookie('session') ? 'signed in' : 'guest'}</nav>
-    `,
+    (html, { onCreated, own }) => {
+        const session = visit().cookie('session');
+        const user = own(() =>
+            activity<string>('', async ({ update }) => {
+                update(
+                    await resource('user:me', async () =>
+                        session ? `signed in as ${session}` : 'guest'
+                    )
+                );
+            })
+        );
+
+        onCreated(() => user.update(''));
+
+        return html`
+            <nav>${user.effect(({ value }) => value || 'loading')}</nav>
+        `;
+    },
     { name: 'AccountMenu' }
 );
 
-const LocaleSwitch = component(
-    (html) => html`
-        <p>locale: ${visit().header('accept-language') ?? 'none'}</p>
-    `,
-    { name: 'LocaleSwitch' }
+// A shared hole: forced, reads no visit input, cached on its own key.
+const LatestPosts = component(
+    (html, { onCreated, own }) => {
+        const posts = own(() =>
+            activity<string>('', async ({ update }) => {
+                update(
+                    await resource('posts:latest', async () => 'latest posts')
+                );
+            })
+        );
+
+        onCreated(() => posts.update(''));
+
+        return html`
+            <aside>${posts.effect(({ value }) => value)}</aside>
+        `;
+    },
+    { hole: true, name: 'LatestPosts' }
 );
 
 const TopicBody = component<{ slug: string }>(
@@ -47,28 +78,47 @@ const TopicBody = component<{ slug: string }>(
     { name: 'TopicBody' }
 );
 
+const Badge = component<{ index: number }>(
+    (html, { index }) => html`
+        <li>${index} ${visit().cookie('session') ? 'in' : 'out'}</li>
+    `,
+    { name: 'Badge' }
+);
+
 const pageFor = (pathname: string) => {
     if (pathname === '/account') {
         return AccountMenu();
     }
 
-    if (pathname === '/locale') {
-        return LocaleSwitch();
+    if (pathname === '/list') {
+        return Array.from({ length: 12 }, (_, index) =>
+            Badge({ index, key: index })
+        );
     }
 
     if (pathname.startsWith('/docs/')) {
-        return TopicBody({ slug: pathname.slice('/docs/'.length) });
+        return [
+            AccountMenu(),
+            TopicBody({ slug: pathname.slice('/docs/'.length) }),
+            LatestPosts()
+        ];
     }
 
     return 'home';
 };
 
+// The root reads a header on `/locale`, which keeps that page whole.
 export const App = component(
     (html) => html`
         <main>
             <h1>${locationEffect(({ value }) => value.pathname)}</h1>
             <span class="render">${nextRender()}</span>
-            ${locationEffect(({ value }) => pageFor(value.pathname))}
+            ${locationEffect(({ value }) =>
+                value.pathname === '/locale'
+                    ? `locale: ${visit().header('accept-language') ?? 'none'}`
+                    : pageFor(value.pathname)
+            )}
         </main>
-    `
+    `,
+    { name: 'App' }
 );

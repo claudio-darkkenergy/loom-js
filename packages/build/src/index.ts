@@ -17,7 +17,9 @@ export type {
     PrerenderContext,
     PrerenderOptions,
     PrerenderOutput,
+    PrerenderRouteOptions,
     RenderDependencies,
+    RenderHole,
     RenderMode,
     RenderOptions,
     ResolvedConfig,
@@ -25,6 +27,7 @@ export type {
     ResourceDependency,
     RouteMeta,
     ServerOptions,
+    StitchMode,
     VisitDependency
 } from './config';
 export { dev, type DevOptions } from './dev';
@@ -32,6 +35,15 @@ export { componentBindingsOf, injectActivityLabels } from './devtools-plugin';
 export { createBuildOptions } from './esbuild-options';
 export { createHandler, secretNameOf } from './handler-runtime';
 export type { HandlerOptions, ServerHandler } from './handler-runtime';
+export {
+    classOf,
+    FRAGMENT_PREFIX,
+    fragmentUrl,
+    parseFragmentPath,
+    stitchShell,
+    trimState
+} from './holes';
+export type { HoleClass } from './holes';
 export { findConfigFile, loadConfig, loadConfigFile } from './load-config';
 export { MANIFEST_FILE } from './manifest';
 export type {
