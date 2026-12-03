@@ -58,7 +58,7 @@ When `prerender.meta` is configured, the tool SHALL call it for each prerendered
 
 ### Requirement: The prerender phase runs in every command that produces output
 
-When `prerender` is configured, `loom build` SHALL add `prerender.entry` to the client build as `static/js/prerender`. A production `loom build` SHALL load it from `outDir` after bundling and, for every route returned by `prerender.routes(bundle)` that is not selected `client`: render through the bundle's `prerenderRoute(url, window, request)` against a fresh `linkedom` window, select the route's render mode from the output's `dependencies`, run `prerender.validate`, and, for routes selected `static`, inject markup and state into the route's shell through the core boot contract and write `<outDir>/<route>/index.html`. `prerender.setup(bundle)` SHALL run once before enumeration, and `prerender.artifacts({ bundle, outDir, mode })` SHALL run once after every route is written.
+When `prerender` is configured, `loom build` SHALL add `prerender.entry` to the client build as `static/js/prerender`. A production `loom build` SHALL load it from `outDir` after bundling and, for every route returned by `prerender.routes(bundle)` that is not selected `client`: render through the bundle's `prerenderRoute(url, window, request, { holes: true })` against a fresh `linkedom` window, select the route's render mode from the output's dependencies outside its holes, run `prerender.validate`, and, for routes selected `static`, inject markup and state into the route's shell through the core boot contract and write `<outDir>/<route>/index.html`, with include markers in place of its holes. `prerender.setup(bundle)` SHALL run once before enumeration, and `prerender.artifacts({ bundle, outDir, mode })` SHALL run once after every route is written. A development run SHALL pass `{ holes: false }`.
 
 #### Scenario: Routes enumerated by the app
 
@@ -85,6 +85,11 @@ When `prerender` is configured, `loom build` SHALL add `prerender.entry` to the 
 - **WHEN** `prerenderRoute` returns `{ html, state }` with no `dependencies`
 - **THEN** the route is treated as depending on nothing and selects static under auto
 
+#### Scenario: Entry that ignores the holes option
+
+- **WHEN** `prerenderRoute` doesn't pass its fourth argument to `renderPage` and a component below the root reads a cookie
+- **THEN** the output has no holes and the route selects server, as it would without holes
+
 #### Scenario: Dev renders no routes by default
 
 - **WHEN** `loom dev` runs with `prerender` configured and without `--prerender`
@@ -93,7 +98,7 @@ When `prerender` is configured, `loom build` SHALL add `prerender.entry` to the 
 #### Scenario: Dev renders routes on request
 
 - **WHEN** `loom dev --prerender` runs
-- **THEN** the full phase runs on start and after every successful rebuild, and each enumerated route not selected `client` is served with rendered markup and a populated state script that the client hydrates, whatever its selected mode
+- **THEN** the full phase runs on start and after every successful rebuild, and each enumerated route not selected `client` is served with rendered markup and a populated state script that the client hydrates, whatever its selected mode, with no include markers
 
 ### Requirement: Generated files come from one hook that runs everywhere output is produced
 

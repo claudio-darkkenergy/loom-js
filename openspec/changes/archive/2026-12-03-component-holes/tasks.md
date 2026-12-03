@@ -13,7 +13,7 @@
 - [x] 1.4 `src/server.ts`: `renderPage({ holes: true })` wraps each boundary's DOM range in boundary comments and returns `holes` (ids, component, visit and resource dependencies) — server spec covers marked output, byte-identical default, and a key read inside and outside a hole
 - [x] 1.5 `src/hydrate.ts`: fetch unresolved markers with same-origin credentials under `maxWait`, replace fallbacks, prime every hole-state script, keep the fallback on failure — `tests/unit/hydrate-holes.spec.ts` covers client stitch, fragment failure, pre-stitched page, and no-marker parity
 - [x] 1.6 Exports; `pnpm -F @loom-js/core type-check type-check-tests test-ci` green; record the browser bundle delta of the stitching path
-- [ ] 1.7 Docs: `docs/topics/10-server-rendering.md` gains Holes (inference, `hole` option, anonymous fallback, values through `resource`); `docs/content-map.md`; push + publish to Contentful
+- [x] 1.7 Docs: `docs/topics/10-server-rendering.md` gains Holes (inference, `hole` option, anonymous fallback, values through `resource`); `docs/content-map.md`; push + publish to Contentful
 - [x] 1.8 Changeset: minor for `@loom-js/core`
 
 ## 2. Build: selection, shells and fragments (`@loom-js/build`)
@@ -24,7 +24,7 @@
 - [x] 2.4 `src/server-handler.ts`: emit the handler whenever a hole exists; render reactive shells anonymously with `Cache-Tag` from keys outside holes; serve `/_loom/fragment/<class>/<id><path>` with class-specific rendering and headers, hole-state script, 404 for unknown ids — tests per fragment-delivery handler scenario, including the forged-class case
 - [x] 2.5 `src/serve.ts`: process SSI and ESI includes, pass client markers through, cache shared fragments by URL and tag, never cache private ones — HTTP tests for the ESI loop and a shared-fragment purge that leaves shells cached
 - [x] 2.6 Fixture app: a reactive docs route with a cookie-reading `AccountMenu`, a `LatestPosts` with `hole: true`, a twelve-item list of cookie readers, and a root-level header read on one route
-- [ ] 2.7 Docs: `docs/topics/15-build-tool.md` gains Holes and fragments (URLs, cache classes, `render.stitch`, tested hosts, `loom serve`); push + publish
+- [x] 2.7 Docs: `docs/topics/15-build-tool.md` gains Holes and fragments (URLs, cache classes, `render.stitch`, tested hosts, `loom serve`); push + publish
 - [x] 2.8 Changeset: minor for `@loom-js/build`
 
 ## 3. Integration
