@@ -28,6 +28,7 @@ const {
     dev,
     injectActivityLabels,
     loadConfig,
+    outputClosure,
     prerender,
     resolveConfig,
     resolveMode,
@@ -579,6 +580,38 @@ describe('devtools', () => {
     };
     const anyJsMatches = async (outDir, pattern) =>
         (await builtJs(outDir)).some(({ source }) => pattern.test(source));
+    // What the browser can load: every entry but the prerender bundle, and
+    // the static and dynamic imports they reach.
+    const clientJs = async (outDir) => {
+        const entries = (await readdir(path.join(outDir, 'static/js')))
+            .filter((file) => file.endsWith('.js') && file !== 'prerender.js')
+            .map((file) => path.join(outDir, 'static/js', file));
+        const seen = new Map();
+
+        for (let file = entries.pop(); file; file = entries.pop()) {
+            if (seen.has(file)) {
+                continue;
+            }
+
+            const source = await readFile(file, 'utf8');
+
+            seen.set(file, source);
+
+            for (const [, specifier] of source.matchAll(
+                /(?:from|import)\s*\(?\s*["'](\.[^"']+\.js)["']/g
+            )) {
+                entries.push(path.resolve(path.dirname(file), specifier));
+            }
+        }
+
+        return Array.from(seen, ([file, source]) => ({
+            file: path.relative(outDir, file),
+            source
+        }));
+    };
+    const clientMatches = async (outDir, pattern) =>
+        (await clientJs(outDir)).some(({ source }) => pattern.test(source));
+    const SOURCE_KEY = /"src\/[^"]+#\w+"/;
 
     it('finds top-level component bindings only', () => {
         const source = [
@@ -664,12 +697,16 @@ describe('devtools', () => {
         await build(resolved);
 
         assert.ok(
-            await anyJsMatches(outDir, /\(App, "App"\)/),
+            await clientMatches(outDir, /\(App, "App"\)/),
             'names injected'
         );
         assert.ok(
-            await anyJsMatches(outDir, /"greeting"/),
+            await clientMatches(outDir, /"greeting"/),
             'activity labels injected'
+        );
+        assert.ok(
+            !(await clientMatches(outDir, SOURCE_KEY)),
+            'no source keys in client output'
         );
         assert.ok(
             await anyJsMatches(outDir, /FAKE_DEVTOOLS_MARKER/),
@@ -677,15 +714,15 @@ describe('devtools', () => {
         );
     });
 
-    it('names components but registers no loader when the package is missing', async () => {
+    it('annotates nothing in development when the package is missing', async () => {
         const outDir = await tempOutDir();
         const resolved = await resolveFixture('development', outDir);
 
         await build(resolved);
 
         assert.ok(
-            await anyJsMatches(outDir, /\(App, "App"\)/),
-            'names injected'
+            !(await anyJsMatches(outDir, /\(App, "App"\)/)),
+            'no names injected'
         );
         assert.ok(
             !(await anyJsMatches(outDir, /loom-devtools:register/)),
@@ -693,7 +730,7 @@ describe('devtools', () => {
         );
     });
 
-    it('ships names and source keys but no devtools in a default production build', async () => {
+    it('annotates only the prerender bundle in a default production build', async () => {
         const outDir = await tempOutDir();
 
         await build(
@@ -701,16 +738,29 @@ describe('devtools', () => {
         );
 
         const built = await builtJs(outDir);
+        const client = await clientJs(outDir);
+        const prerender = (
+            await Promise.all(
+                (await outputClosure(outDir, 'static/js/prerender.js')).map(
+                    (file) => read(outDir, file)
+                )
+            )
+        ).join('\n');
 
         for (const { file, source } of built) {
             assert.doesNotMatch(source, /FAKE_DEVTOOLS_MARKER/, file);
             assert.doesNotMatch(source, /"greeting"/, file);
         }
 
-        assert.ok(built.some(({ source }) => /"App"\)/.test(source)));
-        assert.ok(
-            built.some(({ source }) => source.includes('"src/app.ts#App"'))
-        );
+        assert.ok(client.some(({ file }) => file === 'static/js/spa.js'));
+
+        for (const { file, source } of client) {
+            assert.doesNotMatch(source, /"App"\)/, file);
+            assert.doesNotMatch(source, SOURCE_KEY, file);
+        }
+
+        assert.match(prerender, /"App"\)/);
+        assert.ok(prerender.includes('"src/app.ts#App"'));
     });
 
     it('registers a lazy loader in production with devtools: lazy', async () => {
@@ -736,7 +786,11 @@ describe('devtools', () => {
             !shell.includes(devtoolsChunks[0].file),
             'the shell never loads the devtools chunk'
         );
-        assert.ok(await anyJsMatches(outDir, /"App"\)/), 'names injected');
+        assert.ok(await clientMatches(outDir, /"App"\)/), 'names injected');
+        assert.ok(
+            !(await clientMatches(outDir, SOURCE_KEY)),
+            'no source keys in client output'
+        );
     });
 
     it('registers the loader on an entry named without its extension', async () => {
@@ -765,7 +819,7 @@ describe('devtools', () => {
         );
     });
 
-    it('skips the loader and activity labels with devtools: false', async () => {
+    it('annotates nothing with devtools: false', async () => {
         const outDir = await tempOutDir();
 
         await build(
@@ -778,6 +832,6 @@ describe('devtools', () => {
 
         assert.ok(!(await anyJsMatches(outDir, /FAKE_DEVTOOLS_MARKER/)));
         assert.ok(!(await anyJsMatches(outDir, /"greeting"/)));
-        assert.ok(await anyJsMatches(outDir, /\(App, "App"\)/));
+        assert.ok(!(await anyJsMatches(outDir, /\(App, "App"\)/)));
     });
 });

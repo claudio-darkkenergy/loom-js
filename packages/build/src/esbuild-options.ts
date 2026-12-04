@@ -25,10 +25,13 @@ const styleEntryName = (stylePath: string) =>
  * The esbuild options for a build.
  * @param config The resolved config.
  * @param islandsEntry The generated islands entry's source, when the build has one.
+ * @param options `sourceKeys`: the prerender build, which annotates every
+ *      module with names and source keys.
  */
 export const createBuildOptions = (
     config: ResolvedConfig,
-    islandsEntry?: string
+    islandsEntry?: string,
+    { sourceKeys = false }: { sourceKeys?: boolean } = {}
 ): BuildOptions => {
     const isProd = config.mode === 'production';
     const entryPoints: Record<string, string> = {
@@ -123,6 +126,7 @@ export const createBuildOptions = (
                     (config.devtools === 'dev' && !isProd),
                 entry: entryPoints[SPA_ENTRY_NAME]!,
                 explicit: config.devtoolsExplicit,
+                sourceKeys,
                 root: config.root,
                 setting: config.devtools
             })

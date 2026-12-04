@@ -40,6 +40,7 @@ export {
     injectActivityLabels,
     injectComponentNames
 } from './devtools-plugin';
+export { outputClosure } from './prerender-build';
 export {
     DOCUMENT_ROUTES_GLOBAL,
     ISLANDS_ENTRY_NAME,

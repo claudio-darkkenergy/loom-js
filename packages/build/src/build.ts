@@ -4,12 +4,19 @@ import type { ResolvedConfig } from './config';
 import { createBuildOptions } from './esbuild-options';
 import { buildsIslands, islandsEntrySource } from './islands-entry';
 import { loadBundle, prerender, runArtifacts, runSetup } from './prerender';
+import { bundlePrerender } from './prerender-build';
 import { rm } from 'node:fs/promises';
 import path from 'node:path';
 
+// The client build; in production with `prerender`, then the annotated
+// prerender bundle over it, from the same entries.
 const bundleClient = async (config: ResolvedConfig, islandsEntry?: string) => {
     await rm(config.outDir, { force: true, recursive: true });
     await esbuildBuild(createBuildOptions(config, islandsEntry));
+
+    if (config.mode === 'production' && config.prerender) {
+        await bundlePrerender(config, islandsEntry);
+    }
 };
 
 /**

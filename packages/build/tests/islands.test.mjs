@@ -15,6 +15,7 @@ const {
     exportedComponentsOf,
     injectComponentNames,
     loadConfig,
+    outputClosure,
     readIslandsFiles,
     resolveConfig,
     selectHydration,
@@ -283,6 +284,75 @@ describe('production build with islands', () => {
                 file
             );
         }
+    });
+
+    it('keeps source-key annotations out of client output', async () => {
+        const { outDir } = await builtIslandsApp();
+        const files = await readIslandsFiles(outDir);
+        // The registry's keys: one per probed island, on any route.
+        const registryKeys = [
+            'src/components/Disclosure.ts#Disclosure',
+            'src/components/Filters.ts#FilterLayout',
+            'src/components/Picker.ts#Chooser',
+            'src/components/SearchTrigger.ts#SearchTrigger',
+            'src/components/ThemeToggle.ts#ThemeToggle'
+        ];
+        const client = [
+            ...new Set([
+                ...files.app,
+                ...files.boot,
+                ...registryKeys.flatMap((key) => files.chunksOf(key))
+            ])
+        ];
+        const keysIn = (source) =>
+            Array.from(
+                new Set(
+                    Array.from(
+                        source.matchAll(/"(src\/[^"]+#\w+)"/g),
+                        ([, key]) => key
+                    )
+                )
+            ).sort();
+
+        for (const file of client) {
+            const source = await read(outDir, file);
+
+            assert.deepEqual(
+                keysIn(source),
+                file === 'static/js/islands.js' ? registryKeys : [],
+                file
+            );
+        }
+
+        const prerender = await Promise.all(
+            (await outputClosure(outDir, 'static/js/prerender.js')).map(
+                (file) => read(outDir, file)
+            )
+        );
+
+        assert.ok(
+            keysIn(prerender.join('\n')).includes(
+                'src/components/TopicBody.ts#TopicBody'
+            )
+        );
+    });
+
+    it('renders css-module classes the client stylesheets define', async () => {
+        const { outDir } = await builtIslandsApp();
+        const docs = await read(outDir, 'docs/a/index.html');
+        const applied = /<article class="([^"]+)"/.exec(docs)?.[1];
+        const stylesheets = await Promise.all(
+            Array.from(
+                docs.matchAll(/<link[^>]* href="\/([^"]+\.css)"/g),
+                ([, href]) => read(outDir, href)
+            )
+        );
+
+        assert.ok(applied, 'TopicBody applies its css-module class');
+        assert.ok(
+            stylesheets.some((css) => css.includes(`.${applied}{`)),
+            `.${applied} is defined in a stylesheet the page links`
+        );
     });
 
     it('reports hydration, islands and boot JS per route', async () => {

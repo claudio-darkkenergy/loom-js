@@ -1,8 +1,6 @@
-// Component annotation for every build: names each top-level `component` /
-// `defineElement` declaration from its binding and gives each exported one a
-// source key (`<module>#<export>`, what the islands entry imports by). With
-// devtools on, it also labels bound activities and registers the lazy
-// `@loom-js/devtools` loader ahead of the entry's own imports.
+// Component annotation: top-level component names and, for exports, source
+// keys (`<module>#<export>`) in the prerender build; in the client, names,
+// activity labels and the lazy devtools loader only with devtools on.
 import type { Loader, Plugin, PluginBuild } from 'esbuild';
 
 import type { DevtoolsSetting } from './config';
@@ -35,6 +33,8 @@ export interface DevtoolsPluginOptions {
     setting: DevtoolsSetting;
     // Whether the app set `devtools` itself (a missing package then fails).
     explicit: boolean;
+    // The prerender build: every module gets names and source keys.
+    sourceKeys?: boolean;
 }
 
 /**
@@ -79,7 +79,8 @@ export const exportedComponentsOf = (source: string) => {
 /**
  * Appends the naming and source-key calls for a module's component bindings.
  * @param source The module source.
- * @param modulePath The module's path from the project root (posix).
+ * @param modulePath The module's path from the project root (posix); without
+ *      it, no source keys are added.
  * @returns The source with the calls appended, or `undefined` when it
  *      declares no components.
  */
@@ -138,6 +139,9 @@ const loaderOf = (filePath: string): Loader => {
           : (extension as Loader);
 };
 
+const modulePathOf = (root: string, filePath: string) =>
+    path.relative(root, filePath).split(path.sep).join('/');
+
 const resolves = async (build: PluginBuild, specifier: string, root: string) =>
     !(
         await build.resolve(specifier, {
@@ -155,12 +159,13 @@ export const devtoolsPlugin = ({
     entry,
     explicit,
     root,
-    setting
+    setting,
+    sourceKeys = false
 }: DevtoolsPluginOptions): Plugin => ({
     name: 'loom-devtools',
     setup(build) {
-        // Names and source keys go in whenever core's devtools entry
-        // resolves; activity labels and the loader only with devtools on.
+        // Annotation needs core's devtools entry; client modules are only
+        // annotated with devtools on.
         let annotate = false;
         let wired = false;
         // The entry as loaded — the config may name it without an extension.
@@ -215,20 +220,25 @@ export const devtoolsPlugin = ({
         }));
 
         build.onLoad({ filter: SOURCE_FILTER }, async ({ path: filePath }) => {
-            if (!annotate || filePath.endsWith('.d.ts')) {
+            if (
+                !annotate ||
+                !(wired || sourceKeys) ||
+                filePath.endsWith('.d.ts')
+            ) {
                 return undefined;
             }
 
+            // Nothing in the browser reads source keys.
             const isEntry = wired && filePath === entryPath;
             const source = await readFile(filePath, 'utf8');
             const labeled = wired
                 ? (injectActivityLabels(source) ?? source)
                 : source;
-            const modulePath = path
-                .relative(root, filePath)
-                .split(path.sep)
-                .join('/');
-            const named = injectComponentNames(labeled, modulePath) ?? labeled;
+            const named =
+                injectComponentNames(
+                    labeled,
+                    sourceKeys ? modulePathOf(root, filePath) : undefined
+                ) ?? labeled;
 
             if (named === source && !isEntry) {
                 return undefined;
