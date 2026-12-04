@@ -1,7 +1,8 @@
-// Devtools wiring for a build: names every top-level `component` /
-// `defineElement` declaration and every bound `activity` from its binding,
-// and registers the lazy `@loom-js/devtools` loader ahead of the entry's
-// own imports.
+// Component annotation for every build: names each top-level `component` /
+// `defineElement` declaration from its binding and gives each exported one a
+// source key (`<module>#<export>`, what the islands entry imports by). With
+// devtools on, it also labels bound activities and registers the lazy
+// `@loom-js/devtools` loader ahead of the entry's own imports.
 import type { Loader, Plugin, PluginBuild } from 'esbuild';
 
 import type { DevtoolsSetting } from './config';
@@ -44,23 +45,65 @@ export interface DevtoolsPluginOptions {
 export const componentBindingsOf = (source: string) =>
     Array.from(source.matchAll(DECLARATION), (match) => match[1]!);
 
+// `export { A, B as C }` lists, at any position.
+const EXPORT_LIST = /\bexport\s*\{([^}]*)\}(?!\s*from)/g;
+
 /**
- * Appends the naming calls for a module's component bindings.
+ * The export names of a module's component bindings: `export const X = …`
+ * and `export { X }` / `export { X as Y }`. A binding exported twice gets
+ * every name.
  * @param source The module source.
- * @returns The source with naming calls appended, or `undefined` when it
+ * @returns `[binding, export name]` pairs, in source order.
+ */
+export const exportedComponentsOf = (source: string) => {
+    const bindings = new Set(componentBindingsOf(source));
+    const exported: [string, string][] = [];
+
+    for (const match of source.matchAll(DECLARATION)) {
+        match[0].startsWith('export') && exported.push([match[1]!, match[1]!]);
+    }
+
+    for (const [, list] of source.matchAll(EXPORT_LIST)) {
+        for (const specifier of list!.split(',')) {
+            const [local, alias] = specifier.trim().split(/\s+as\s+/);
+
+            local &&
+                bindings.has(local) &&
+                exported.push([local, (alias ?? local).trim()]);
+        }
+    }
+
+    return exported;
+};
+
+/**
+ * Appends the naming and source-key calls for a module's component bindings.
+ * @param source The module source.
+ * @param modulePath The module's path from the project root (posix).
+ * @returns The source with the calls appended, or `undefined` when it
  *      declares no components.
  */
-export const injectComponentNames = (source: string) => {
+export const injectComponentNames = (source: string, modulePath = '') => {
     const bindings = componentBindingsOf(source);
 
-    return bindings.length
-        ? `${source}\n;import { nameComponent as __loomNameComponent } from '${CORE_DEVTOOLS}';\n${bindings
-              .map(
-                  (binding) =>
-                      `__loomNameComponent(${binding}, ${JSON.stringify(binding)});`
-              )
-              .join('\n')}\n`
-        : undefined;
+    if (!bindings.length) {
+        return undefined;
+    }
+
+    const exported = modulePath ? exportedComponentsOf(source) : [];
+
+    return `${source}\n;import { nameComponent as __loomNameComponent${
+        exported.length ? ', sourceComponent as __loomSourceComponent' : ''
+    } } from '${CORE_DEVTOOLS}';\n${[
+        ...bindings.map(
+            (binding) =>
+                `__loomNameComponent(${binding}, ${JSON.stringify(binding)});`
+        ),
+        ...exported.map(
+            ([binding, exportName]) =>
+                `__loomSourceComponent(${binding}, ${JSON.stringify(`${modulePath}#${exportName}`)});`
+        )
+    ].join('\n')}\n`;
 };
 
 /**
@@ -116,7 +159,9 @@ export const devtoolsPlugin = ({
 }: DevtoolsPluginOptions): Plugin => ({
     name: 'loom-devtools',
     setup(build) {
-        // Names and the loader go in together: names only serve devtools.
+        // Names and source keys go in whenever core's devtools entry
+        // resolves; activity labels and the loader only with devtools on.
+        let annotate = false;
         let wired = false;
         // The entry as loaded — the config may name it without an extension.
         let entryPath = entry;
@@ -124,11 +169,14 @@ export const devtoolsPlugin = ({
         build.onStart(async () => {
             wired = false;
 
+            const hasCore = await resolves(build, CORE_DEVTOOLS, root);
+
+            annotate = hasCore;
+
             if (!active) {
                 return;
             }
 
-            const hasCore = await resolves(build, CORE_DEVTOOLS, root);
             const hasPackage = await resolves(build, DEVTOOLS_PACKAGE, root);
 
             if (explicit && !(hasCore && hasPackage)) {
@@ -167,14 +215,20 @@ export const devtoolsPlugin = ({
         }));
 
         build.onLoad({ filter: SOURCE_FILTER }, async ({ path: filePath }) => {
-            if (!wired || filePath.endsWith('.d.ts')) {
+            if (!annotate || filePath.endsWith('.d.ts')) {
                 return undefined;
             }
 
-            const isEntry = filePath === entryPath;
+            const isEntry = wired && filePath === entryPath;
             const source = await readFile(filePath, 'utf8');
-            const labeled = injectActivityLabels(source) ?? source;
-            const named = injectComponentNames(labeled) ?? labeled;
+            const labeled = wired
+                ? (injectActivityLabels(source) ?? source)
+                : source;
+            const modulePath = path
+                .relative(root, filePath)
+                .split(path.sep)
+                .join('/');
+            const named = injectComponentNames(labeled, modulePath) ?? labeled;
 
             if (named === source && !isEntry) {
                 return undefined;

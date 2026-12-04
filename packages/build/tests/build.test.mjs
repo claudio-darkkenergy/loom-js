@@ -677,15 +677,15 @@ describe('devtools', () => {
         );
     });
 
-    it('defaults to nothing in development when the package is missing', async () => {
+    it('names components but registers no loader when the package is missing', async () => {
         const outDir = await tempOutDir();
         const resolved = await resolveFixture('development', outDir);
 
         await build(resolved);
 
         assert.ok(
-            !(await anyJsMatches(outDir, /\(App, "App"\)/)),
-            'no names injected'
+            await anyJsMatches(outDir, /\(App, "App"\)/),
+            'names injected'
         );
         assert.ok(
             !(await anyJsMatches(outDir, /loom-devtools:register/)),
@@ -693,18 +693,24 @@ describe('devtools', () => {
         );
     });
 
-    it('ships no names or devtools in a default production build', async () => {
+    it('ships names and source keys but no devtools in a default production build', async () => {
         const outDir = await tempOutDir();
 
         await build(
             withFakeDevtools(await resolveFixture('production', outDir))
         );
 
-        for (const { file, source } of await builtJs(outDir)) {
+        const built = await builtJs(outDir);
+
+        for (const { file, source } of built) {
             assert.doesNotMatch(source, /FAKE_DEVTOOLS_MARKER/, file);
-            assert.doesNotMatch(source, /"App"\)/, file);
             assert.doesNotMatch(source, /"greeting"/, file);
         }
+
+        assert.ok(built.some(({ source }) => /"App"\)/.test(source)));
+        assert.ok(
+            built.some(({ source }) => source.includes('"src/app.ts#App"'))
+        );
     });
 
     it('registers a lazy loader in production with devtools: lazy', async () => {
@@ -759,7 +765,7 @@ describe('devtools', () => {
         );
     });
 
-    it('skips everything with devtools: false', async () => {
+    it('skips the loader and activity labels with devtools: false', async () => {
         const outDir = await tempOutDir();
 
         await build(
@@ -770,8 +776,8 @@ describe('devtools', () => {
             })
         );
 
-        assert.ok(
-            !(await anyJsMatches(outDir, /"App"\)|FAKE_DEVTOOLS_MARKER/))
-        );
+        assert.ok(!(await anyJsMatches(outDir, /FAKE_DEVTOOLS_MARKER/)));
+        assert.ok(!(await anyJsMatches(outDir, /"greeting"/)));
+        assert.ok(await anyJsMatches(outDir, /\(App, "App"\)/));
     });
 });

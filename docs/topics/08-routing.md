@@ -21,17 +21,18 @@ In the browser there is exactly one router for the lifetime of the page; on a se
 
 ### `createRoutes`
 
-`createRoutes({ config, fallback, guard, assets })` - Registers the app's route table & returns the routes component to compose into your layout tree. Each `config` entry maps a route path (dynamic segments via `/:param`) to an importer of the page component — `() => import('@app/pages/about')`, matched on the module's default export. Route pages load through the same machinery as [Lazy Imports](/docs/lazy-imports).
+`createRoutes({ config, fallback, guard, assets, documentRoutes })` - Registers the app's route table & returns the routes component to compose into your layout tree. Each `config` entry maps a route path (dynamic segments via `/:param`) to an importer of the page component — `() => import('@app/pages/about')`, matched on the module's default export. Route pages load through the same machinery as [Lazy Imports](/docs/lazy-imports).
 
 - DOM-free at call time: calling it at module scope is safe in any runtime, including off-browser. History wiring defers to first use inside a DOM scope.
 - Calling it again replaces the route table — last call wins (a call without `guard` clears any registered one).
 - `fallback?: () => Promise<ContextFunction | undefined>` - Rendered while no page has loaded.
 - `assets?: { [routePattern]: string[] }` - Stylesheet URLs to have loaded before each route renders, keyed like `config`. The URLs load concurrently with the route's chunk import; a URL already linked in the document counts as loaded, and a failed load logs on the debug lane and renders the route anyway. Omit it (or any route) for today's behavior; server renders skip asset loading entirely. Typically fed by a build-generated manifest — core treats the URLs as opaque.
+- `documentRoutes?: string[]` - Path patterns whose pages load as documents: an exact path, or a prefix ending in `/*`. `route()` never claims them: a link to one falls through to the browser, and any other activation does a full page load. `loom build` lists its island routes and `server` routes here, through a shell global like the route assets, so an SPA page never client-renders a page the build hydrates as [islands](/docs/hydration#islands). Pass `window.__DOCUMENT_ROUTES__` from the shell.
 - `guard?: (routeValue: RouteValue) => boolean` - A synchronous predicate run on every valid match with the candidate `RouteValue` (`matchedRoute`, `params`, `pathname`, `raw`, `searchParams`), before the route emission. Returning `false` suppresses the emission — route effects & watchers don't fire & the page content stays put (the `fallback` on first load) — while the raw location layer (layer 1) still observes the navigation. See the guard semantics below.
 
 ### `route`
 
-`route(event, options?)` - The click-handler for SPA navigation; wraps `history.pushState`. Modified activations (ctrl/cmd/shift/alt-click) & events another handler already consumed fall through to the browser.
+`route(event, options?)` - The click-handler for SPA navigation; wraps `history.pushState`. Modified activations (ctrl/cmd/shift/alt-click) & events another handler already consumed fall through to the browser. So do targets in `documentRoutes`, and every target on an island page, which has no route table.
 
 - `event` - Pass the click event through (`route` directly as the handler, or `(e) => route(e, options)`); pass `null` when navigating programmatically via `options.href`.
 - `options.href?: string` - The target url - overrides the anchor's href attribute.

@@ -16,6 +16,7 @@ import {
     stitchShell,
     trimState
 } from './holes';
+import { islandStateKeys, toIslandShell } from './islands';
 import type { RenderManifest } from './manifest';
 import {
     describeVisitRead,
@@ -159,6 +160,7 @@ export const createHandler = ({
         const mode = modeOf(path);
         const url = new URL(request.url);
         const isServer = mode === 'server';
+        const isIslands = manifest.routes[path]?.hydrate?.mode === 'islands';
 
         try {
             await setupOnce();
@@ -170,15 +172,25 @@ export const createHandler = ({
                 url.href,
                 createWindow(),
                 isServer ? request : new Request(url.href),
-                { holes: !isServer }
+                { holes: !isServer, islands: isIslands }
             );
             const holes = output.holes ?? [];
             const reads = output.shell ?? output.dependencies;
-            const shell = shells[shellRouteOf(path)] ?? shells['/'] ?? '';
+            const sectionShell =
+                shells[shellRouteOf(path)] ?? shells['/'] ?? '';
+            const islands = isIslands ? (output.islands ?? []) : [];
+            const shell = isIslands
+                ? toIslandShell(sectionShell, islands.length > 0)
+                : sectionShell;
+            const shellKeys = keysOf(reads?.resources);
+            // Island pages dehydrate only what their islands read.
+            const stateKeys = isIslands
+                ? islandStateKeys(islands, shellKeys)
+                : shellKeys;
             const routeMeta = await meta?.(path, output, bundle);
             const html = injectPrerender(
                 routeMeta ? applyRouteMeta(shell, routeMeta) : shell,
-                holes.length
+                holes.length || isIslands
                     ? {
                           appHtml: stitchShell(
                               output.html,
@@ -187,10 +199,7 @@ export const createHandler = ({
                               path,
                               url.search
                           ),
-                          stateJson: trimState(
-                              output.state,
-                              keysOf(reads?.resources)
-                          )
+                          stateJson: trimState(output.state, stateKeys)
                       }
                     : { appHtml: output.html, stateJson: output.state }
             );
@@ -250,7 +259,11 @@ export const createHandler = ({
                 pageUrl.href,
                 createWindow(),
                 holeClass === 'private' ? request : new Request(pageUrl.href),
-                { holes: true }
+                {
+                    holes: true,
+                    islands:
+                        manifest.routes[pagePath]?.hydrate?.mode === 'islands'
+                }
             );
             const hole = output.holes?.find((candidate) => candidate.id === id);
             const markup = hole && extractHole(output.html, id);

@@ -2,7 +2,7 @@
 slug: hydration
 title: Client Hydration
 ---
-Pre-rendered markup needs a client takeover the reader never sees. This topic covers `hydrate`'s settle-and-swap boot — how it differs from `init`, what gates the swap, and the semantics around it.
+Pre-rendered markup needs a client takeover the reader never sees. This topic covers `hydrate`'s settle-and-swap boot — how it differs from `init`, what gates the swap, and the semantics around it — and islands, which hydrate only the parts of a page that do something in the browser.
 
 ## Settle-and-swap
 
@@ -77,6 +77,46 @@ The mechanism behind the invisibility is worth naming precisely. While the serve
 - **The served markup is discarded, not adopted.** The app you end up interacting with is entirely client-rendered; the server's markup never receives listeners or lifecycle — it exists to be seen (& indexed) before the takeover, nothing more.
 - **The swap is the client tree's attachment to the document.** Which is why `onMounted` fires at that moment, & `onAppMounted` right after. With `replayEvents` on, interactions recorded pre-swap re-dispatch between the two — after the `onMounted` sweep, so handlers observe a mounted tree, & before `onAppMounted`, so the app-mounted callback sees post-replay state.
 - **The invisibility isn't diffing or patching.** Server & client run the same render path against the same data, so the two trees match — replacing one with the other changes nothing on screen.
+
+## Islands
+
+`hydrate` takes over the whole page: it renders every component and swaps the root. On a page where only a search button and a theme toggle do anything, that's work for every heading and paragraph, thrown away at the swap. Islands hydrate only the interactive parts. Everything else stays exactly as served and ships no JS.
+
+`loom build` finds the islands itself (see [Build Tool](/docs/build-tool#hydration-modes)). It renders each page with `renderPage({ islands: true })`, which looks at what each component instance does in the browser:
+
+- an event binding in its template (`$click`, `$on`),
+- an `onMounted` or `onUnmounted` handler,
+- a subscription (an effect or `bind`) to an activity something else can update, such as a module-scope `activity()` a timer or another component updates.
+
+These don't count: `onCreated` and `onRendered` (they run on the server too), route and location values and `lazyImport` (on an island page they only change with a document load), `resource` reads, and activities the instance creates with `own()`. Only its own code can update an owned activity: an event handler or `onMounted` (already signals), or `onCreated` and the render (which run once at load). So a component that renders data through `own(() => activity(…))` stays static.
+
+The outermost interactive instance becomes an island, and everything inside it belongs to it. If the app's root instance is interactive, the page hydrates whole with `hydrate`, as before.
+
+An island hydrates from props the server serializes into the page, so they have to be plain JSON. When a prop can't cross into the browser, the island moves up to its parent, and the build reports the move:
+
+- a function prop, such as a callback the parent passes;
+- an activity, such as one the parent shares between two children (they end up in one island, which is where shared state belongs);
+- `children` that contain an interactive instance;
+- a component the build can't import on its own (it isn't an exported top-level binding).
+
+`children` that are plain markup stay with the island and aren't rendered again: the served nodes move into the hydrated island as they are.
+
+Two component options override the inference:
+
+- `component(template, { island: true })` makes every instance an island, whether or not it has signals. Use it for a component that does its browser work some other way, such as drawing into a canvas from `onRendered`.
+- `component(template, { island: false })` never makes the instance an island. Its signals count as its parent's.
+
+### hydrateIslands
+
+`hydrateIslands({ registry, root, globalConfig, maxWait, replayEvents })` - The boot for island pages. The build generates the entry that calls it, so apps rarely call it themselves.
+
+- `registry` - Importers by source key (`src/components/ThemeToggle.ts#ThemeToggle`), each resolving the component.
+- `root`, `globalConfig`, `maxWait` - As for `hydrate`. `maxWait` bounds each island's settle wait and the hole fetches.
+- `replayEvents` - As for `hydrate`, per island: an early click replays on the island it targeted once that island swaps. Interactions outside every island are dropped.
+
+It stitches [holes](/docs/server-rendering#holes) first, so an island inside a hole hydrates from the visitor's fragment. Then, for each island, it imports the component, calls it with the served props, renders it off-DOM and swaps it into its range when it settles. Islands swap independently: one waiting on a lazy import doesn't hold the others. An island whose importer is missing or fails keeps its served markup, with a console warning naming it.
+
+An island page has no route table, so `route()` navigates with a full document load from there. Links between island pages are ordinary page loads, which are fast for cached pages.
 
 ## Semantics worth knowing
 

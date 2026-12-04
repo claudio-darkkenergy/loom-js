@@ -7,7 +7,11 @@ import type {
     ResolvedConfig,
     StitchMode
 } from './config';
-import type { RenderedHole, RenderedRoute } from './prerender';
+import type {
+    RenderedHole,
+    RenderedHydration,
+    RenderedRoute
+} from './prerender';
 import type { ModeSource } from './render-modes';
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -19,6 +23,8 @@ export interface ManifestRoute {
     dependencies: RenderDependencies;
     /** The route's holes, each with its cache class. */
     holes: RenderedHole[];
+    /** How the route boots: `app` or `islands`, why, and its islands. */
+    hydrate: RenderedHydration;
     mode: RenderMode;
     reason: string;
     /** The configured route whose shell the route renders into. */
@@ -75,9 +81,18 @@ export const createManifest = (
     ),
     routes: Object.fromEntries(
         rendered.map(
-            ({ dependencies, holes, mode, reason, route, shell, source }) => [
+            ({
+                dependencies,
+                holes,
+                hydrate,
+                mode,
+                reason,
                 route,
-                { dependencies, holes, mode, reason, shell, source }
+                shell,
+                source
+            }) => [
+                route,
+                { dependencies, holes, hydrate, mode, reason, shell, source }
             ]
         )
     ),
@@ -100,3 +115,19 @@ export const writeManifest = async (
     await mkdir(path.dirname(manifestPath), { recursive: true });
     await writeFile(manifestPath, `${JSON.stringify(manifest, null, 4)}\n`);
 };
+
+/**
+ * The routes the router must load as documents: every island route, and
+ * every server route and server pattern.
+ */
+export const documentRoutesOf = ({ patterns, routes }: RenderManifest) => [
+    ...Object.entries(routes)
+        .filter(
+            ([, { hydrate, mode }]) =>
+                mode === 'server' || hydrate.mode === 'islands'
+        )
+        .map(([route]) => route),
+    ...Object.entries(patterns)
+        .filter(([, { mode }]) => mode === 'server')
+        .map(([pattern]) => pattern)
+];

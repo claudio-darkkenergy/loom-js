@@ -9,6 +9,8 @@ import { copy } from 'esbuild-plugin-copy';
 
 import type { ResolvedConfig } from './config';
 import { devtoolsPlugin } from './devtools-plugin';
+import { ISLANDS_ENTRY_NAME } from './islands';
+import { ISLANDS_ENTRY_MODULE, islandsEntryPlugin } from './islands-entry';
 import { PRERENDER_ENTRY_NAME, createTemplate } from './template';
 import path from 'node:path';
 
@@ -19,7 +21,15 @@ export const PUBLIC_DIR_TARGET = './static';
 const styleEntryName = (stylePath: string) =>
     `${STYLES_DIR}/${path.basename(stylePath, path.extname(stylePath))}`;
 
-export const createBuildOptions = (config: ResolvedConfig): BuildOptions => {
+/**
+ * The esbuild options for a build.
+ * @param config The resolved config.
+ * @param islandsEntry The generated islands entry's source, when the build has one.
+ */
+export const createBuildOptions = (
+    config: ResolvedConfig,
+    islandsEntry?: string
+): BuildOptions => {
     const isProd = config.mode === 'production';
     const entryPoints: Record<string, string> = {
         [SPA_ENTRY_NAME]: path.resolve(config.root, config.entry)
@@ -40,6 +50,12 @@ export const createBuildOptions = (config: ResolvedConfig): BuildOptions => {
             config.root,
             config.prerender.entry
         );
+    }
+
+    if (islandsEntry !== undefined) {
+        // Island-route shells script it; the template keeps it out of
+        // every other shell.
+        entryPoints[ISLANDS_ENTRY_NAME] = ISLANDS_ENTRY_MODULE;
     }
 
     const define: Record<string, string> = { __DEV__: String(!isProd) };
@@ -98,6 +114,9 @@ export const createBuildOptions = (config: ResolvedConfig): BuildOptions => {
                 twoPassCss: isProd
             }),
             ...(assets.length ? [copy({ assets, resolveFrom: 'out' })] : []),
+            ...(islandsEntry !== undefined
+                ? [islandsEntryPlugin(islandsEntry, config.root)]
+                : []),
             devtoolsPlugin({
                 active:
                     config.devtools === 'lazy' ||

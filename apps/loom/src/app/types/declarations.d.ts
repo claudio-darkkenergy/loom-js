@@ -13,4 +13,7 @@ interface Window {
     // The build-generated route-assets manifest (route pattern -> CSS URLs),
     // inlined by the shell template and handed to `createRoutes`.
     __ROUTE_ASSETS__?: Record<string, string[]>;
+    // The routes the build loads as documents (island and server routes),
+    // inlined by the build into every shell and handed to `createRoutes`.
+    __DOCUMENT_ROUTES__?: string[];
 }

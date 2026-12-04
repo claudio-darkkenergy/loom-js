@@ -19,7 +19,21 @@ import {
     stitchShell,
     trimState
 } from './holes';
-import { createManifest, needsHandler, writeManifest } from './manifest';
+import {
+    islandStateKeys,
+    pruneAppScripts,
+    selectHydration,
+    toIslandShell,
+    withDocumentRoutes,
+    type HydrationSelection
+} from './islands';
+import { readIslandsFiles } from './islands-files';
+import {
+    createManifest,
+    documentRoutesOf,
+    needsHandler,
+    writeManifest
+} from './manifest';
 import { type ModeSelection, explicitModeOf, selectMode } from './render-modes';
 import { applyRouteMeta } from './route-meta';
 import { emitHandler, HANDLER_FILE } from './server-handler';
@@ -118,6 +132,8 @@ const NO_DEPENDENCIES: RenderDependencies = { resources: [], visit: [] };
 export const changeSourceNamesOf = (bundle: PrerenderBundle) =>
     Object.keys(bundle.changeSources ?? {});
 
+let bundleLoads = 0;
+
 /** Imports the prerender bundle from `outDir` and checks its exports. */
 export const loadBundle = async (outDir: string): Promise<PrerenderBundle> => {
     const bundlePath = path.join(outDir, `${PRERENDER_ENTRY_NAME}.js`);
@@ -128,8 +144,10 @@ export const loadBundle = async (outDir: string): Promise<PrerenderBundle> => {
         );
     }
 
+    // A fresh URL per load: a build that rebuilds for islands loads the new
+    // bundle in the same process.
     const bundle = (await import(
-        pathToFileURL(bundlePath).href
+        `${pathToFileURL(bundlePath).href}?load=${++bundleLoads}`
     )) as Partial<PrerenderBundle>;
 
     if (typeof bundle.prerenderRoute !== 'function') {
@@ -206,10 +224,29 @@ export interface RenderedHole {
 }
 
 /** One rendered route: its selection, its shell and what it read. */
+/** An island of a rendered route, as the manifest lists it. */
+export interface RenderedIsland {
+    component: string;
+    id: string;
+    signals: string[];
+    source: string;
+}
+
+/** A rendered route's hydration: its mode and islands. */
+export interface RenderedHydration extends HydrationSelection {
+    /** Gzip bytes the route loads at boot, and the app entry's. */
+    bootJs?: { app: number; route: number };
+    islands: RenderedIsland[];
+    lifts: { component: string; into: string; reason: string }[];
+    /** For an `app` route whose root is interactive: its signals. */
+    rootSignals?: string[];
+}
+
 export interface RenderedRoute extends ModeSelection {
     dependencies: RenderDependencies;
     /** Its holes; empty for a server route, which renders whole. */
     holes: RenderedHole[];
+    hydrate: RenderedHydration;
     route: string;
     /** The configured route whose shell it renders into. */
     shell: string;
@@ -233,11 +270,38 @@ const holesNote = (holes: RenderedHole[]) => {
     return ` holes: ${listed}${more}${flag}`;
 };
 
+const kilobytes = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`;
+
+const hydrateNote = ({
+    bootJs,
+    islands,
+    mode,
+    reason,
+    source
+}: RenderedHydration) => {
+    const listed = islands.length
+        ? ` (${islands
+              .slice(0, 3)
+              .map(({ id }) => id)
+              .join(
+                  ', '
+              )}${islands.length > 3 ? ` +${islands.length - 3} more` : ''})`
+        : '';
+    const boot = bootJs
+        ? bootJs.route
+            ? `, boot JS ${kilobytes(bootJs.route)} vs app ${kilobytes(bootJs.app)}`
+            : `, no JS (app ${kilobytes(bootJs.app)})`
+        : '';
+
+    return ` hydrate: ${mode}${listed} (${source === 'auto' ? reason : `explicit: ${reason}`})${boot}`;
+};
+
 const reportLine = (
     route: string,
     { mode, reason, source }: ModeSelection,
     dependencies: RenderDependencies,
     holes: RenderedHole[],
+    hydrate: RenderedHydration | undefined,
     written?: string
 ) => {
     const keys = Array.from(
@@ -251,7 +315,7 @@ const reportLine = (
     const explicitReads =
         mode === 'reactive' && keys.length ? `; reads ${keys.join(', ')}` : '';
 
-    return `> ${route} → ${mode} (${source === 'auto' ? reason : `explicit: ${reason}${explicitReads}`})${unpurgeable}${holesNote(holes)}${written ? ` -> ${written}` : ''}`;
+    return `> ${route} → ${mode} (${source === 'auto' ? reason : `explicit: ${reason}${explicitReads}`})${unpurgeable}${holesNote(holes)}${hydrate ? hydrateNote(hydrate) : ''}${written ? ` -> ${written}` : ''}`;
 };
 
 /**
@@ -261,10 +325,21 @@ const reportLine = (
  * run writes every rendered route. Re-runnable.
  * @returns Each rendered route, in enumeration order.
  */
+export interface RenderRoutesOptions {
+    /**
+     * Select islands even though the build has no islands entry yet — the
+     * build rebuilds with one when any route selects them.
+     */
+    planIslands?: boolean;
+    /** Where report lines go. Default `console.info`. */
+    report?: (line: string) => void;
+}
+
 export const renderRoutes = async (
     config: ResolvedConfig,
     bundle: PrerenderBundle,
-    onStep: StepTracker = () => {}
+    onStep: StepTracker = () => {},
+    { planIslands = false, report = console.info }: RenderRoutesOptions = {}
 ): Promise<RenderedRoute[]> => {
     const hooks = hooksOf(config);
     const { outDir, routes: configuredRoutes } = config;
@@ -283,7 +358,7 @@ export const renderRoutes = async (
     enumerated
         .filter((route) => !routes.includes(route))
         .forEach((route) =>
-            console.info(`> ${route} → client (explicit: never rendered)`)
+            report(`> ${route} → client (explicit: never rendered)`)
         );
     const shellRoutes = new Set(
         routes.map((route) => shellRouteOf(route, configuredRoutes))
@@ -299,6 +374,9 @@ export const renderRoutes = async (
         ? (await readdir(outDir)).filter((file) => file.endsWith('.woff2'))
         : [];
     const shells = new Map<string, string>();
+    const islandsFiles = isProduction
+        ? await readIslandsFiles(outDir)
+        : undefined;
 
     for (const shellRoute of shellRoutes) {
         const shellFile = shellFileOf(outDir, shellRoute);
@@ -315,10 +393,15 @@ export const renderRoutes = async (
         }
 
         const sourceFile = (await exists(shellFile)) ? shellFile : indexFile;
-        const shellHtml = injectFontPreloads(
+        const preloaded = injectFontPreloads(
             await readFile(sourceFile, 'utf8'),
             fontFiles
         );
+        // A third entry creates chunks the app never imports; app shells
+        // must not load them.
+        const shellHtml = islandsFiles
+            ? pruneAppScripts(preloaded, islandsFiles.app)
+            : preloaded;
 
         shells.set(shellRoute, shellHtml);
 
@@ -347,7 +430,7 @@ export const renderRoutes = async (
             url,
             freshWindow(),
             new Request(url),
-            { holes: isProduction }
+            { holes: isProduction, islands: isProduction }
         );
         const dependencies = output.dependencies ?? NO_DEPENDENCIES;
 
@@ -370,10 +453,68 @@ export const renderRoutes = async (
             id: hole.id
         }));
 
+        // Dev and unbuilt islands hydrate whole; a server route too when the
+        // build made no islands entry.
+        // Without an islands entry (and no rebuild to make one), a route
+        // can only hydrate whole.
+        const canIsland =
+            isProduction &&
+            config.render.hydrate.mode !== 'app' &&
+            (!!islandsFiles || planIslands);
+        const hydration = canIsland
+            ? selectHydration(route, output, config.render.hydrate)
+            : ({
+                  mode: 'app',
+                  reason:
+                      isProduction && config.render.hydrate.mode !== 'app'
+                          ? 'the build has no islands entry; run `loom build`'
+                          : config.render.hydrate.mode === 'app'
+                            ? 'render.hydrate.mode'
+                            : 'development',
+                  source:
+                      config.render.hydrate.mode === 'app' ? 'explicit' : 'auto'
+              } as const);
+        const routeIslands =
+            hydration.mode === 'islands' ? (output.islands ?? []) : [];
+        const hydrate: RenderedHydration = {
+            ...hydration,
+            bootJs: islandsFiles && {
+                app: islandsFiles.gzipSize(islandsFiles.app),
+                route:
+                    hydration.mode === 'islands'
+                        ? routeIslands.length
+                            ? islandsFiles.gzipSize([
+                                  ...islandsFiles.boot,
+                                  ...routeIslands.flatMap(({ source }) =>
+                                      islandsFiles.chunksOf(source)
+                                  )
+                              ])
+                            : 0
+                        : islandsFiles.gzipSize(islandsFiles.app)
+            },
+            islands: routeIslands.map(({ component, id, signals, source }) => ({
+                component,
+                id,
+                signals,
+                source
+            })),
+            lifts: output.lifts ?? [],
+            ...(hydration.mode === 'app' && output.interactiveRoot
+                ? { rootSignals: output.interactiveRoot.signals }
+                : {})
+        };
+        const isIslandRoute = hydration.mode === 'islands';
+        const shellKeys = shellReads.resources.map(({ key }) => key);
+        // Island pages dehydrate only what their islands read.
+        const stateKeys = isIslandRoute
+            ? islandStateKeys(routeIslands, shellKeys)
+            : shellKeys;
+
         rendered.push({
             ...selection,
             dependencies,
             holes,
+            hydrate,
             route,
             shell: shellRoute
         });
@@ -386,23 +527,34 @@ export const renderRoutes = async (
         // files before functions.
         if (isProduction && selection.mode !== 'static') {
             await rm(outPath, { force: true });
-            console.info(reportLine(route, selection, shellReads, holes));
+            report(
+                reportLine(
+                    route,
+                    selection,
+                    shellReads,
+                    holes,
+                    isProduction ? hydrate : undefined
+                )
+            );
             continue;
         }
 
         onStep('meta');
 
         const routeMeta = await hooks.meta?.(route, output, bundle);
-        const routeShell = routeMeta
+        const metaShell = routeMeta
             ? applyRouteMeta(shellHtml as string, routeMeta)
             : (shellHtml as string);
+        const routeShell = isIslandRoute
+            ? toIslandShell(metaShell, routeIslands.length > 0)
+            : metaShell;
 
         await mkdir(path.dirname(outPath), { recursive: true });
         await writeFile(
             outPath,
             injectPrerender(
                 routeShell,
-                probeHoles.length
+                probeHoles.length || isIslandRoute
                     ? {
                           appHtml: stitchShell(
                               output.html,
@@ -412,26 +564,61 @@ export const renderRoutes = async (
                           ),
                           // Hole-only keys stay out, so a failed stitch
                           // fetches them instead of priming anonymous data.
-                          stateJson: trimState(
-                              output.state,
-                              shellReads.resources.map(({ key }) => key)
-                          )
+                          stateJson: trimState(output.state, stateKeys)
                       }
                     : { appHtml: output.html, stateJson: output.state }
             )
         );
-        console.info(
+        report(
             reportLine(
                 route,
                 selection,
                 shellReads,
                 holes,
+                isProduction ? hydrate : undefined,
                 path.relative(outDir, outPath)
             )
         );
     }
 
     return rendered;
+};
+
+// Every shell under `outDir` (the handler's output excluded).
+const shellFiles = async (
+    directory: string,
+    root = directory
+): Promise<string[]> => {
+    const entries = await readdir(directory, { withFileTypes: true });
+    const nested = await Promise.all(
+        entries.map((entry) => {
+            const entryPath = path.join(directory, entry.name);
+
+            return entry.isDirectory()
+                ? path.relative(root, entryPath) === 'server' ||
+                  path.relative(root, entryPath) === 'static'
+                    ? []
+                    : shellFiles(entryPath, root)
+                : entry.name.endsWith('.html')
+                  ? [entryPath]
+                  : [];
+        })
+    );
+
+    return nested.flat();
+};
+
+/** Writes the document routes into every shell, so SPA pages never claim them. */
+export const injectDocumentRoutes = async (
+    outDir: string,
+    routes: string[]
+) => {
+    for (const file of await shellFiles(outDir)) {
+        await writeFile(
+            file,
+            withDocumentRoutes(await readFile(file, 'utf8'), routes)
+        );
+    }
 };
 
 /** Runs `prerender.artifacts`, handing it the bundle's build mode. */
@@ -451,14 +638,58 @@ export const runArtifacts = async (
  * runs `setup`, renders every enumerated route, then runs `artifacts`.
  * Re-runnable.
  */
-export const prerender = async (config: ResolvedConfig) => {
+/** The source keys of every island the rendered routes hydrate. */
+export const islandSourcesOf = (rendered: RenderedRoute[]) =>
+    Array.from(
+        new Set(
+            rendered.flatMap(({ hydrate }) =>
+                hydrate.islands.map(({ source }) => source)
+            )
+        )
+    ).sort();
+
+export interface PrerenderRunOptions {
+    /**
+     * Rebuilds the client with an islands entry for these source keys.
+     * Called when routes select islands and the build has no islands entry;
+     * the routes are then rendered again against the new build.
+     */
+    rebuildWithIslands?: (sources: string[]) => Promise<void>;
+}
+
+export const prerender = async (
+    config: ResolvedConfig,
+    { rebuildWithIslands }: PrerenderRunOptions = {}
+) => {
     hooksOf(config);
 
-    const bundle = await loadBundle(config.outDir);
+    let bundle = await loadBundle(config.outDir);
 
     await runSetup(config, bundle);
 
-    const rendered = await renderRoutes(config, bundle);
+    // Held back until it's clear no rebuild follows.
+    const firstReport: string[] = [];
+    let rendered = await renderRoutes(config, bundle, undefined, {
+        planIslands: !!rebuildWithIslands,
+        report: (line) => firstReport.push(line)
+    });
+    const sources = islandSourcesOf(rendered);
+
+    if (
+        rebuildWithIslands &&
+        sources.length &&
+        !(await readIslandsFiles(config.outDir))
+    ) {
+        console.info(
+            `> islands: rebuilding with an islands entry for ${sources.length} component(s)`
+        );
+        await rebuildWithIslands(sources);
+        bundle = await loadBundle(config.outDir);
+        await runSetup(config, bundle);
+        rendered = await renderRoutes(config, bundle);
+    } else {
+        firstReport.forEach((line) => console.info(line));
+    }
 
     config.mode === 'production' &&
         (await writeServerOutput(config, bundle, rendered));
@@ -486,6 +717,7 @@ export const writeServerOutput = async (
         console.info(`> ${pattern} → ${mode} (rule)`)
     );
     await writeManifest(config.outDir, manifest);
+    await injectDocumentRoutes(config.outDir, documentRoutesOf(manifest));
 
     // A re-run must not leave a handler from an earlier selection behind.
     await rm(path.join(config.outDir, HANDLER_FILE), { force: true });

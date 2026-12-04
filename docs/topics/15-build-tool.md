@@ -129,7 +129,9 @@ The default shell is a `<head>` with the title, charset and viewport metas, your
 
 ### Devtools
 
-`devtools` decides where the [Devtools](/docs/devtools) inspector is available. `'dev'` (the default) wires it into development builds; `'lazy'` into production builds too; `false` never. Where it's available, the tool registers a lazy loader for `@loom-js/devtools` — no route's initial bundle grows, and the code loads only when `loom.devtools.enable()` runs — names every top-level `const X = component(…)` / `defineElement(…)` after its binding, and labels every `const x = activity(…)` or `const x = own(() => activity(…))`, at any depth, after its binding. An explicit `name` or `label` always wins. The default skips both quietly when `@loom-js/devtools` isn't installed; an explicit `'dev'` or `'lazy'` without the package fails the build.
+Every build names each top-level `const X = component(…)` / `defineElement(…)` after its binding, and gives each exported one a source key, `<module path>#<export name>`, which the [islands entry](#hydration-modes) imports it by. Names show up in render-mode reasons, hole and island ids, and devtools. An explicit `name` always wins.
+
+`devtools` decides where the [Devtools](/docs/devtools) inspector is available. `'dev'` (the default) wires it into development builds; `'lazy'` into production builds too; `false` never. Where it's available, the tool registers a lazy loader for `@loom-js/devtools` — no route's initial bundle grows, and the code loads only when `loom.devtools.enable()` runs — and labels every `const x = activity(…)` or `const x = own(() => activity(…))`, at any depth, after its binding. An explicit `label` always wins. The default skips both quietly when `@loom-js/devtools` isn't installed; an explicit `'dev'` or `'lazy'` without the package fails the build.
 
 ### The `esbuild` escape hatch
 
@@ -368,6 +370,44 @@ A fragment response is the hole's markup followed by a state script with the res
 When SSI or ESI stitches a page, the hole-state scripts arrive inline and `hydrate` only primes them. If a stitch fails, the fallback stays and the client render replaces it.
 
 `loom serve` stitches like the configured host: it processes SSI and ESI includes before sending a page, and passes client markers through. It caches shared fragments by URL with their tags, and never caches private ones.
+
+## Hydration modes
+
+A route hydrates one of two ways:
+
+- `app` - The whole app boots with [`hydrate`](/docs/hydration), as every route did before islands.
+- `islands` - Only the interactive subtrees boot, with [`hydrateIslands`](/docs/hydration#islands). Markup outside them ships no JS.
+
+By default the build chooses per route. It probes each rendered route with `{ islands: true }`, and the route hydrates as `islands` unless its root instance is interactive. A route with no islands and a static root ships no JS at all. Paths no route enumerates, and `client` routes, always hydrate as `app`.
+
+```ts
+export default defineConfig({
+    // …
+    render: {
+        hydrate: {
+            mode: 'auto', // default; 'app' turns islands off, 'islands' requires them
+            routes: { '/dashboard/*': 'app' }, // same pattern rules as render.routes
+            setup: './src/boot-effects.ts' // imported before any island hydrates
+        }
+    }
+});
+```
+
+An explicit `islands` route whose root is interactive fails the build, naming the route, the root's signals and its component. An explicit `app` route always hydrates whole.
+
+When the probe finds island routes, the build rebuilds the client with one islands entry, `static/js/islands.js`, and renders the routes again, so island chunks share the app's chunks and css-module names. Its registry has a lazy importer for each component the probes found as an island, so a page loads only its own islands' chunks. A build with no island routes is never rebuilt, and its output is what it would be without islands. `setup` and the route renders run twice for an app with islands; `artifacts` runs once. Island chunks are lazy chunks: never script-tagged, with their CSS in the entry stylesheet. `setup` names a module the entry imports first, for boot side effects your app entry runs (configuring core, starting analytics), since island routes don't run the app entry.
+
+An island route's shell scripts the islands entry instead of the app entry, links the same stylesheets, and its state script carries only the resources its islands read. Every shell also lists the build's document routes (every island route, and every `server` route and pattern) in `window.__DOCUMENT_ROUTES__`. Pass that to `createRoutes({ documentRoutes })`, so an SPA page loads those as documents instead of client-rendering a page the build hydrates as islands.
+
+The report gives each route's hydration mode, its islands, and the JS it loads at boot next to the app entry's:
+
+```
+> /docs/a → static (no change sources) hydrate: islands (SearchTrigger-0, ThemeToggle-0) (2 island(s), static root), boot JS 8.1 KB vs app 24.5 KB
+> /legal → static (reads no visit input or resources) hydrate: islands (nothing interactive), no JS (app 24.5 KB)
+> /app → static (reads no visit input or resources) hydrate: app (root App: activity), boot JS 24.5 KB vs app 24.5 KB
+```
+
+The manifest records each route's `hydrate`: the mode, whether it was `auto` or `explicit`, its islands with source keys and signals, the boundaries that moved to a parent and why, and, for an `app` route, the root's signals. If inference collapses a page you expected to split, the root's signals say what to move into a child, and `island: false` on a component keeps it from being a boundary.
 
 ## TypeScript
 

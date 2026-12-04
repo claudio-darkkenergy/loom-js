@@ -19,8 +19,12 @@ export interface TemplateContext {
     routes: string[];
 }
 
+/** The output name of the islands entry — only island-route shells script it. */
+export const ISLANDS_ENTRY_RESOURCE = 'static/js/islands';
+
 const isPrerenderResource = (resource: string) =>
-    resource.includes(`/${PRERENDER_ENTRY_NAME}`);
+    resource.includes(`/${PRERENDER_ENTRY_NAME}`) ||
+    resource.includes(`/${ISLANDS_ENTRY_RESOURCE}.`);
 
 /** Builds the template the plugin calls, closing over the resolved config. */
 export const createTemplate =

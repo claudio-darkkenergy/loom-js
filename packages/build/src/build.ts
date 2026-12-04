@@ -2,24 +2,49 @@ import { build as esbuildBuild } from 'esbuild';
 
 import type { ResolvedConfig } from './config';
 import { createBuildOptions } from './esbuild-options';
+import { buildsIslands, islandsEntrySource } from './islands-entry';
 import { loadBundle, prerender, runArtifacts, runSetup } from './prerender';
 import { rm } from 'node:fs/promises';
+import path from 'node:path';
+
+const bundleClient = async (config: ResolvedConfig, islandsEntry?: string) => {
+    await rm(config.outDir, { force: true, recursive: true });
+    await esbuildBuild(createBuildOptions(config, islandsEntry));
+};
 
 /**
  * One production (or development) build: wipes `outDir`, bundles, emits the
  * shells, then — when `prerender` is configured — runs the full prerender
- * phase in production, or only `setup` and `artifacts` in development.
+ * phase in production, or only `setup` and `artifacts` in development. When
+ * the probe finds island routes, the client is rebuilt with an islands entry
+ * for exactly those components and the routes render again; a build with no
+ * island routes is never rebuilt.
  */
 export const build = async (config: ResolvedConfig) => {
-    await rm(config.outDir, { force: true, recursive: true });
-    await esbuildBuild(createBuildOptions(config));
+    await bundleClient(config);
 
     if (!config.prerender) {
         return;
     }
 
     if (config.mode === 'production') {
-        await prerender(config);
+        await prerender(config, {
+            rebuildWithIslands: buildsIslands(config)
+                ? (sources) =>
+                      bundleClient(
+                          config,
+                          islandsEntrySource(
+                              sources,
+                              config.root,
+                              config.render.hydrate.setup &&
+                                  path.resolve(
+                                      config.root,
+                                      config.render.hydrate.setup
+                                  )
+                          )
+                      )
+                : undefined
+        });
 
         return;
     }

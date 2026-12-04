@@ -212,11 +212,16 @@ it sits before `build-tool`.
 
 ### 11. `hydration`
 
-- **Outline:** Settle-and-swap · `hydrate` · `settled` · The swap · Semantics worth knowing
-- **Source:** `src/hydrate.ts`, `src/settled.ts`, `src/lib/settlement.ts`,
-  `src/lib/event-replay.ts`, `src/lib/hydrating-roots.ts`, `src/types.ts` (`AppHydrateProps`).
+- **Outline:** Settle-and-swap · `hydrate` · `settled` · The swap · Islands (`hydrateIslands`) ·
+  Semantics worth knowing
+- **Source:** `src/hydrate.ts`, `src/hydrate-islands.ts`, `src/settled.ts`, `src/lib/settlement.ts`,
+  `src/lib/event-replay.ts`, `src/lib/hydrating-roots.ts`, `src/lib/render-islands.ts`,
+  `src/lib/context-tree.ts`, `src/lib/static-activities.ts`, `src/lib/document-mode.ts`,
+  `src/types.ts` (`AppHydrateProps`, `ComponentOptions.island`).
 - **Tests:** `tests/unit/hydrate.spec.ts`, `tests/unit/hydrate-e2e.spec.ts`,
-  `tests/unit/hydrate-event-replay.spec.ts`, `tests/unit/settled.spec.ts`.
+  `tests/unit/hydrate-event-replay.spec.ts`, `tests/unit/settled.spec.ts`,
+  `tests/unit/island-signals.spec.ts`, `tests/unit/island-boundaries.spec.ts`,
+  `tests/unit/hydrate-islands.spec.ts`.
 
 ### 12. `dehydrated-state`
 
@@ -288,6 +293,7 @@ are directives, stripped by the renderer (`apps/loom/src/app/components/content/
         - The server handler
     - Content changes
     - Holes and fragments
+    - Hydration modes
     - TypeScript
     - Programmatic use
     - Raw esbuild and other bundlers
@@ -297,11 +303,13 @@ are directives, stripped by the renderer (`apps/loom/src/app/components/content/
   `src/prerender.ts` (pipeline, `shellRouteOf`, `ROOT_SHELL_FILE`), `src/load-config.ts`,
   `src/render-modes.ts` (selection), `src/manifest.ts`, `src/cache-tags.ts`,
   `src/handler-runtime.ts` (handler, changes and fragment endpoints), `src/holes.ts` (fragment
-  URLs, classes, stitch syntax), `src/server-handler.ts`, `src/serve.ts`;
+  URLs, classes, stitch syntax), `src/islands.ts` (hydration selection, island shells, document
+  routes), `src/islands-entry.ts`, `src/islands-files.ts`, `src/devtools-plugin.ts` (names and
+  source keys), `src/server-handler.ts`, `src/serve.ts`;
   `packages/esbuild-plugin-html-split/src/types.ts`, `src/route-css.ts` (`routeScopeOf`);
   `packages/core/src/boot-contract.ts`. `apps/loom/loom.config.ts` is the reference consumer.
 - **Tests:** `packages/build/tests/build.test.mjs`, `packages/build/tests/render-modes.test.mjs`,
-  `packages/build/tests/holes.test.mjs`.
+  `packages/build/tests/holes.test.mjs`, `packages/build/tests/islands.test.mjs`.
 
 ### 15. `app-structure`
 
@@ -353,7 +361,7 @@ Every export of `src/index.ts` and `src/server.ts` has a topic above or is exclu
 | `createRoutes`, `route`, `routeEffect`, `watchRoute`, `locationEffect`, `watchLocation`, `redirect` | `routing`          |
 | `lazyImport`, `lazyContent`                                                                         | `lazy-imports`     |
 | `renderToString`, `renderToStringSync`, `renderPage`, `visit`                                       | `server-rendering` |
-| `hydrate`, `settled`                                                                                | `hydration`        |
+| `hydrate`, `hydrateIslands`, `settled`                                                              | `hydration`        |
 | `resource`, `primeResources`, `dehydrate`, `serializeState`                                         | `dehydrated-state` |
 
 **Excluded on record** (reasons carried from the `scrub-core-readme` audit):

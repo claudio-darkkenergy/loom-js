@@ -17,7 +17,10 @@ export type {
     PrerenderContext,
     PrerenderOptions,
     PrerenderOutput,
+    HydrateOptions,
+    HydrationMode,
     PrerenderRouteOptions,
+    RenderIsland,
     RenderDependencies,
     RenderHole,
     RenderMode,
@@ -31,7 +34,22 @@ export type {
     VisitDependency
 } from './config';
 export { dev, type DevOptions } from './dev';
-export { componentBindingsOf, injectActivityLabels } from './devtools-plugin';
+export {
+    componentBindingsOf,
+    exportedComponentsOf,
+    injectActivityLabels,
+    injectComponentNames
+} from './devtools-plugin';
+export {
+    DOCUMENT_ROUTES_GLOBAL,
+    ISLANDS_ENTRY_NAME,
+    ISLANDS_ENTRY_PATH,
+    selectHydration,
+    toIslandShell
+} from './islands';
+export type { HydrationSelection } from './islands';
+export { readIslandsFiles } from './islands-files';
+export type { IslandsFiles } from './islands-files';
 export { createBuildOptions } from './esbuild-options';
 export { createHandler, secretNameOf } from './handler-runtime';
 export type { HandlerOptions, ServerHandler } from './handler-runtime';

@@ -8,6 +8,10 @@ import PageLayout from './pages/layout';
 // bridge the two here, where both vocabularies are owned.
 const manifest =
     typeof window === 'undefined' ? undefined : window.__ROUTE_ASSETS__;
+// Routes the build hydrates as islands (or renders on the server) load as
+// documents, never client-rendered from an SPA page.
+const documentRoutes =
+    typeof window === 'undefined' ? undefined : window.__DOCUMENT_ROUTES__;
 
 const Routes = createRoutes({
     assets: manifest && {
@@ -19,7 +23,8 @@ const Routes = createRoutes({
         [RoutePath.Home]: () => import('@/app/pages/'),
         [RoutePath.Benchmarks]: () => import('@/app/pages/benchmarks/'),
         [RoutePath.Docs]: () => import('@/app/pages/docs/')
-    }
+    },
+    documentRoutes
 });
 
 const AppShell = simple(({ className, style, ...props }) =>

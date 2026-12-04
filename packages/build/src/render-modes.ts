@@ -5,6 +5,7 @@ import type {
     RenderDependencies,
     RenderMode,
     RenderOptions,
+    ResolvedConfig,
     StitchMode,
     VisitDependency
 } from './config';
@@ -39,8 +40,28 @@ const isRenderMode = (mode: unknown): mode is RenderMode =>
  */
 export const validateRenderOptions = (
     render: RenderOptions = {}
-): Required<RenderOptions> => {
-    const { mode = 'auto', routes = {}, stitch = 'client' } = render;
+): ResolvedConfig['render'] => {
+    const {
+        hydrate = {},
+        mode = 'auto',
+        routes = {},
+        stitch = 'client'
+    } = render;
+    const hydrateMode = hydrate.mode ?? 'auto';
+
+    if (!['auto', 'app', 'islands'].includes(hydrateMode)) {
+        throw new Error(
+            `[loom] unknown render.hydrate.mode ${JSON.stringify(hydrateMode)} — use "auto", "app" or "islands".`
+        );
+    }
+
+    for (const [pattern, routeMode] of Object.entries(hydrate.routes ?? {})) {
+        if (routeMode !== 'app' && routeMode !== 'islands') {
+            throw new Error(
+                `[loom] render.hydrate.routes "${pattern}" has unknown mode ${JSON.stringify(routeMode)} — use "app" or "islands".`
+            );
+        }
+    }
 
     if (!STITCH_MODES.includes(stitch)) {
         throw new Error(
@@ -68,7 +89,16 @@ export const validateRenderOptions = (
         }
     }
 
-    return { mode, routes, stitch };
+    return {
+        hydrate: {
+            mode: hydrateMode,
+            routes: hydrate.routes ?? {},
+            setup: hydrate.setup
+        },
+        mode,
+        routes,
+        stitch
+    };
 };
 
 /**
@@ -89,11 +119,11 @@ export const patternMatches = (pattern: string, path: string) => {
  * The longest `render.routes` pattern matching `path`.
  * @returns The pattern and its mode, or `undefined` when none matches.
  */
-export const matchRule = (
+export const matchRule = <Mode extends string>(
     path: string,
-    routes: Record<string, RenderMode>
-): { mode: RenderMode; pattern: string } | undefined => {
-    let best: { mode: RenderMode; pattern: string } | undefined;
+    routes: Record<string, Mode>
+): { mode: Mode; pattern: string } | undefined => {
+    let best: { mode: Mode; pattern: string } | undefined;
 
     for (const [pattern, mode] of Object.entries(routes)) {
         if (
@@ -113,7 +143,7 @@ export const matchRule = (
  */
 export const explicitModeOf = (
     route: string,
-    render: Required<RenderOptions>
+    render: ResolvedConfig['render']
 ): { mode: RenderMode; reason: string } | undefined => {
     const rule = matchRule(route, render.routes);
 
@@ -149,7 +179,7 @@ const listKeys = (keys: string[]) =>
 export const selectMode = (
     route: string,
     dependencies: RenderDependencies,
-    render: Required<RenderOptions>,
+    render: ResolvedConfig['render'],
     hasChangeSources: boolean
 ): ModeSelection => {
     const explicit = explicitModeOf(route, render);

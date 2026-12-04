@@ -64,6 +64,23 @@ export interface RenderOptions {
      * Fastly, Akamai). Every mode uses the same fragment URLs.
      */
     stitch?: StitchMode;
+    /** How each route's page boots in the browser. */
+    hydrate?: HydrateOptions;
+}
+
+/** `app`: the whole app hydrates. `islands`: only interactive subtrees do. */
+export type HydrationMode = 'app' | 'islands';
+
+export interface HydrateOptions {
+    /**
+     * `'auto'` (default): islands when a route's root isn't interactive, the
+     * whole app otherwise. `'app'` turns islands off.
+     */
+    mode?: 'auto' | HydrationMode;
+    /** Modes by path pattern, with `render.routes`' pattern rules. */
+    routes?: Record<string, HydrationMode>;
+    /** A module the islands entry imports first, for app boot side effects. */
+    setup?: string;
 }
 
 /** The syntax a shell's include markers are written in. */
@@ -97,6 +114,18 @@ export interface RenderHole extends RenderDependencies {
 export interface PrerenderRouteOptions {
     /** Mark and report holes. */
     holes: boolean;
+    /** Mark and report islands. */
+    islands: boolean;
+}
+
+/** One island of a route's render, as `renderPage({ islands: true })` returns it. */
+export interface RenderIsland {
+    component: string;
+    id: string;
+    props: Record<string, unknown>;
+    resources: string[];
+    signals: string[];
+    source: string;
 }
 
 /**
@@ -141,6 +170,12 @@ export interface PrerenderOutput {
     holes?: RenderHole[];
     /** What was read outside every hole, when the entry forwarded `holes: true`. */
     shell?: RenderDependencies;
+    /** The render's islands, when the entry forwarded `islands: true`. */
+    islands?: RenderIsland[];
+    /** Why the page must hydrate whole, when the entry forwarded `islands: true`. */
+    interactiveRoot?: { component: string; signals: string[] };
+    /** Island boundaries that moved to a parent, and why. */
+    lifts?: { component: string; into: string; reason: string }[];
 }
 
 /** A prerendered route's own head metadata; fields left out keep the shell's. */
@@ -264,7 +299,10 @@ export interface ResolvedConfig extends Required<
     html: HtmlOptions;
     server: Required<Pick<ServerOptions, 'port'>> & ServerOptions;
     prerender?: PrerenderOptions;
-    render: Required<RenderOptions>;
+    render: Required<Omit<RenderOptions, 'hydrate'>> & {
+        hydrate: Required<Omit<HydrateOptions, 'setup'>> &
+            Pick<HydrateOptions, 'setup'>;
+    };
     esbuild?: LoomConfig['esbuild'];
     devtools: DevtoolsSetting;
     // Whether the config set `devtools` itself.
