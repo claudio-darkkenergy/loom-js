@@ -58,7 +58,7 @@ When `prerender.meta` is configured, the tool SHALL call it for each prerendered
 
 ### Requirement: The prerender phase runs in every command that produces output
 
-When `prerender` is configured, `loom build` SHALL add `prerender.entry` to the client build as `static/js/prerender`. A production `loom build` SHALL load it from `outDir` after bundling and, for every route returned by `prerender.routes(bundle)` that is not selected `client`: render through the bundle's `prerenderRoute(url, window, request, { holes: true })` against a fresh `linkedom` window, select the route's render mode from the output's dependencies outside its holes, run `prerender.validate`, and, for routes selected `static`, inject markup and state into the route's shell through the core boot contract and write `<outDir>/<route>/index.html`, with include markers in place of its holes. `prerender.setup(bundle)` SHALL run once before enumeration, and `prerender.artifacts({ bundle, outDir, mode })` SHALL run once after every route is written. A development run SHALL pass `{ holes: false }`.
+When `prerender` is configured, `loom build` SHALL add `prerender.entry` to the client build as `static/js/prerender`. A production `loom build` SHALL load it from `outDir` after bundling and, for every route returned by `prerender.routes(bundle)` that is not selected `client`: render through the bundle's `prerenderRoute(url, window, request, { holes: true, islands: true })` against a fresh `linkedom` window, select the route's render mode from the output's dependencies outside its holes and its hydration mode from the output's islands, run `prerender.validate`, and, for routes selected `static`, inject markup and state into the route's shell through the core boot contract and write `<outDir>/<route>/index.html`, with include markers in place of its holes. `prerender.setup(bundle)` SHALL run once before enumeration, and `prerender.artifacts({ bundle, outDir, mode })` SHALL run once after every route is written. A development run SHALL pass `{ holes: false, islands: false }`.
 
 #### Scenario: Routes enumerated by the app
 
@@ -84,6 +84,11 @@ When `prerender` is configured, `loom build` SHALL add `prerender.entry` to the 
 
 - **WHEN** `prerenderRoute` returns `{ html, state }` with no `dependencies`
 - **THEN** the route is treated as depending on nothing and selects static under auto
+
+#### Scenario: Entry that ignores the islands option
+
+- **WHEN** `prerenderRoute` doesn't pass `islands` to `renderPage`
+- **THEN** the output has no islands and every route hydrates as the whole app, as it would without islands
 
 #### Scenario: Entry that ignores the holes option
 
