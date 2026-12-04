@@ -7,6 +7,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 const { component, visit, watchRoute } = await import('../../dist/index.mjs');
+const { sourceComponent } = await import('../../dist/devtools.mjs');
 const { renderPage } = await import('../../dist/server.mjs');
 
 const createWindow = () =>
@@ -85,5 +86,36 @@ describe('render dependencies (node)', () => {
             ['AccountMenu-0']
         );
         assert.deepEqual(shell.visit, []);
+    });
+
+    it('marks islands in linkedom output', async () => {
+        const Toggle = component(
+            (html, { initial }) => html`
+                <button $click=${() => {}}>${initial}</button>
+            `,
+            { name: 'Toggle' }
+        );
+        const Page = component(
+            (html) => html`
+                <main>
+                    <h1>Docs</h1>
+                    ${Toggle({ initial: 'a-->b' })}
+                </main>
+            `,
+            { name: 'Page' }
+        );
+
+        sourceComponent(Toggle, 'src/toggle.ts#Toggle');
+
+        const { html, islands } = await renderPage(Page(), {
+            islands: true,
+            window: createWindow()
+        });
+
+        assert.match(
+            html,
+            /<!--loom-island:Toggle-0 src\/toggle\.ts#Toggle \{"initial":"a-\\u002d\\u003eb"\}--><button>a--&gt;b<\/button><!--\/loom-island:Toggle-0-->/
+        );
+        assert.deepEqual(islands[0].props, { initial: 'a-->b' });
     });
 });

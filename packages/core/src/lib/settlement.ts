@@ -19,6 +19,30 @@ interface SettlementState {
 
 const settlementStates = new WeakMap<DomWindow, SettlementState>();
 
+// The scope a synchronous render is counting its own async work in, if any.
+let activeScope: { pending: number } | undefined;
+
+/**
+ * Runs `render` and counts the transform work it starts synchronously, so
+ * one island can tell whether it has anything to wait for.
+ * @param render The synchronous render.
+ * @returns The scope; `pending` is 0 once the counted work settles.
+ */
+export const withSettleScope = (render: () => void) => {
+    const scope = { pending: 0 };
+    const previous = activeScope;
+
+    activeScope = scope;
+
+    try {
+        render();
+    } finally {
+        activeScope = previous;
+    }
+
+    return scope;
+};
+
 const getState = (win: DomWindow): SettlementState => {
     let state = settlementStates.get(win);
 
@@ -52,8 +76,10 @@ export const trackTransformResult = (
     }
 
     const state = getState(getWindow());
+    const scope = activeScope;
     const onSettled = () => {
         state.pending--;
+        scope && scope.pending--;
 
         if (subject) {
             const remaining = (state.pendingSubjects.get(subject) ?? 1) - 1;
@@ -69,6 +95,7 @@ export const trackTransformResult = (
     };
 
     state.pending++;
+    scope && scope.pending++;
     subject &&
         state.pendingSubjects.set(
             subject,

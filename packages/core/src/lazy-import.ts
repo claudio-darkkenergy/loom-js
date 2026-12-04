@@ -1,4 +1,5 @@
 import { activity } from './activity';
+import { markBrowserStatic } from './lib/static-activities';
 import type { ContextFunction } from './types';
 
 const lazyImportCache = new Map();
@@ -41,6 +42,8 @@ export const lazyImport = <ImportType>(
         { label: `lazyImport(${String(key)})` }
     );
 
+    // Settles once; not an interactivity signal.
+    markBrowserStatic(importActivity);
     cache.set(key, importActivity);
     importActivity.update(importer);
 

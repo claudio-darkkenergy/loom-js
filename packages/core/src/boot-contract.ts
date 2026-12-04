@@ -92,3 +92,22 @@ export const HOLE_STATE_ATTRIBUTE = 'data-loom-hole-state';
  */
 export const holeStateScript = (stateJson: string) =>
     `<script type="application/json" ${HOLE_STATE_ATTRIBUTE}>${stateJson}</script>`;
+
+// Islands: a server render marks each island with a comment pair whose opening
+// comment carries the island's source key and serialized props; adopted
+// `children` placements get their own pair inside it.
+
+/** Opens an island: `<!--loom-island:<id> <source key> <props json>-->`. */
+export const ISLAND_START_PREFIX = 'loom-island:';
+
+/** Closes an island: `<!--/loom-island:<id>-->`. */
+export const ISLAND_END_PREFIX = '/loom-island:';
+
+/** Opens an adopted child: `<!--loom-children:<island id>:<index>-->`. */
+export const CHILDREN_START_PREFIX = 'loom-children:';
+
+/** Closes an adopted child: `<!--/loom-children:<island id>:<index>-->`. */
+export const CHILDREN_END_PREFIX = '/loom-children:';
+
+/** The key of a serialized prop placeholder for adopted child `n`: `{ "$loomChild": n }`. */
+export const CHILD_PLACEHOLDER = '$loomChild';

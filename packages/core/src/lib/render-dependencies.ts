@@ -34,8 +34,10 @@ export type RecordedRead = [
 ];
 
 const recorders = new WeakMap<DomWindow, RecordedRead[]>();
-// `hole` options by template function, set only when a component passes one.
+// `hole` and `island` options by template function, set only when a
+// component passes one.
 const holeOptions = new WeakMap<object, boolean>();
+const islandOptions = new WeakMap<object, boolean>();
 let activeRecorders = 0;
 let currentReader: ComponentContextPartial | undefined;
 
@@ -92,6 +94,25 @@ export const recordHoleOption = (templateFunction: object, hole: boolean) => {
  */
 export const holeOptionOf = (ctx: ComponentContextPartial) =>
     ctx.fingerPrint ? holeOptions.get(ctx.fingerPrint) : undefined;
+
+/**
+ * Records a component's `island` option against its template function.
+ * @param templateFunction The component's template function.
+ * @param island The option's value.
+ */
+export const recordIslandOption = (
+    templateFunction: object,
+    island: boolean
+) => {
+    islandOptions.set(templateFunction, island);
+};
+
+/**
+ * The `island` option of an instance's component, or `undefined` when unset.
+ * @param ctx The component context.
+ */
+export const islandOptionOf = (ctx: ComponentContextPartial) =>
+    ctx.fingerPrint ? islandOptions.get(ctx.fingerPrint) : undefined;
 
 /**
  * Starts recording for `win`'s render, replacing any earlier recording.

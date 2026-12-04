@@ -12,6 +12,7 @@ import { recordComponent } from './lib/devtools/names';
 import {
     enterReader,
     recordHoleOption,
+    recordIslandOption,
     restoreReader
 } from './lib/render-dependencies';
 import type {
@@ -59,7 +60,7 @@ const haveEqualProps = (
 
 export const component: ComponentFactory = <Props extends object = {}>(
     templateFunction: TemplateFunction<Props>,
-    { hole, name }: ComponentOptions = {}
+    { hole, island, name }: ComponentOptions = {}
 ) => {
     const componentFunction = (
         // The empty-object default only applies to propless calls, which the
@@ -206,6 +207,7 @@ export const component: ComponentFactory = <Props extends object = {}>(
 
     recordComponent(componentFunction, templateFunction, name);
     hole === undefined || recordHoleOption(templateFunction, hole);
+    island === undefined || recordIslandOption(templateFunction, island);
 
     return componentFunction;
 };

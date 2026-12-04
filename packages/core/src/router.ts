@@ -1,4 +1,5 @@
 import { activity } from './activity';
+import { isDocumentMode } from './lib/document-mode';
 // Location reads resolve through `getLocation`/`getLocationOf`, never
 // `win.location` directly — the server's `url` option registers a seam
 // override when the window's own `location` cannot be replaced (jsdom's is
@@ -14,6 +15,7 @@ import { whenHydrationIdle } from './lib/hydrating-roots';
 import { recordRead } from './lib/render-dependencies';
 import { loadRouteAssets } from './lib/route-assets';
 import { boundedWait } from './lib/settlement';
+import { markBrowserStatic } from './lib/static-activities';
 import { settled } from './settled';
 import type {
     ActivityEffectAction,
@@ -90,6 +92,7 @@ const defaultFallback = () => Promise.resolve(undefined);
 // call replaces the table — last call wins.
 const routeTable: {
     assets?: RouteAssets;
+    documentRoutes?: string[];
     fallback: () => Promise<ContextFunction | undefined>;
     guard?: (routeValue: RouteValue) => boolean;
     routesConfig?: RoutesConfig;
@@ -98,6 +101,18 @@ const routeTable: {
 // Builds the route value. It is a class instance rather than a plain object
 // because the activity store copies plain objects, and a copy would run the
 // `searchParams` getter and keep its result.
+// An exact path, or a prefix ending in `/*` covering itself and below.
+const matchesDocumentRoute = (path: string, patterns: string[] = []) =>
+    patterns.some((pattern) => {
+        if (!pattern.endsWith('/*')) {
+            return pattern === path;
+        }
+
+        const prefix = pattern.slice(0, -2);
+
+        return !prefix || path === prefix || path.startsWith(`${prefix}/`);
+    });
+
 class RouteSnapshot implements RouteValue {
     matchedRoute?: string;
     params: RouteValue['params'];
@@ -182,19 +197,26 @@ class Router {
         );
         'onscrollend' in (win as object) &&
             win.addEventListener?.('scrollend', () => captureScroll(win));
-        this.locationActivity = activity<Location>(getLocationOf(win), {
-            // The raw location layer keeps the legacy activity's semantics:
-            // it fires on every update, even a same-location one.
-            force: true,
-            label: 'router.location'
-        });
-        this.routeActivity = activity<RouteValue, Location>(
-            this.getRouteValue(getLocationOf(win)),
-            {
-                label: 'router.route',
-                transform: ({ input: location, update }) =>
-                    this.transform(location, update)
-            }
+        // Router activities change only by navigation, which is a document
+        // load on an island page, so subscribing isn't interactivity.
+        this.locationActivity = markBrowserStatic(
+            activity<Location>(getLocationOf(win), {
+                // The raw location layer keeps the legacy activity's
+                // semantics: it fires on every update, even a same-location
+                // one.
+                force: true,
+                label: 'router.location'
+            })
+        );
+        this.routeActivity = markBrowserStatic(
+            activity<RouteValue, Location>(
+                this.getRouteValue(getLocationOf(win)),
+                {
+                    label: 'router.route',
+                    transform: ({ input: location, update }) =>
+                        this.transform(location, update)
+                }
+            )
         );
 
         // The pipeline: raw location → match transform → route value. The
@@ -299,6 +321,34 @@ class Router {
         const href =
             options?.href || (event?.currentTarget as HTMLAnchorElement).href;
         const locationSnapshot = Object.assign({}, getLocationOf(win));
+        const target = new URL(href, locationSnapshot.href);
+        const targetPath =
+            target.pathname.length > 1 && target.pathname.endsWith('/')
+                ? target.pathname.slice(0, -1)
+                : target.pathname;
+
+        // Pages the router doesn't own load as documents: a link falls
+        // through to the browser, anything else navigates by assignment.
+        if (
+            isDocumentMode(win) ||
+            (target.origin === locationSnapshot.origin &&
+                matchesDocumentRoute(targetPath, routeTable.documentRoutes))
+        ) {
+            const currentTarget = event?.currentTarget as Element | undefined;
+            const isLink =
+                !options?.href &&
+                !!currentTarget &&
+                currentTarget.tagName === 'A' &&
+                currentTarget.hasAttribute('href');
+
+            if (!isLink) {
+                event?.preventDefault();
+                getLocationOf(win).assign(href);
+            }
+
+            return;
+        }
+
         // The href's fragment: `''` for a bare trailing `#` (scroll-to-top),
         // `undefined` when the href carries no fragment at all. Read from the
         // href rather than `location.hash`, which can't represent a bare `#`.
@@ -385,9 +435,9 @@ class Router {
                 }
             };
 
-            this.pageImportActivity = activity(undefined, loadPage, {
-                label: 'router.page'
-            });
+            this.pageImportActivity = markBrowserStatic(
+                activity(undefined, loadPage, { label: 'router.page' })
+            );
             this.pageImportActivity.update(routeTable.fallback);
         }
 
@@ -629,6 +679,7 @@ const getRouter = () => {
 export const createRoutes = ({
     assets,
     config = {},
+    documentRoutes,
     fallback = defaultFallback,
     guard
 }: {
@@ -636,10 +687,14 @@ export const createRoutes = ({
     // `config`; omit entirely (or per route) for today's behavior.
     assets?: RouteAssets;
     config?: RoutesConfig;
+    // Path patterns (exact, or a prefix ending in `/*`) whose pages load as
+    // documents — the build lists island and server routes.
+    documentRoutes?: string[];
     fallback?: () => Promise<ContextFunction | undefined>;
     guard?: (routeValue: RouteValue) => boolean;
 }) => {
     routeTable.assets = assets;
+    routeTable.documentRoutes = documentRoutes;
     routeTable.fallback = fallback;
     routeTable.guard = guard;
     routeTable.routesConfig = config;

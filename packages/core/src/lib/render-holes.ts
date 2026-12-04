@@ -4,7 +4,8 @@
 // option), and each boundary's DOM range is wrapped in comments.
 // Server-only: nothing in the browser entry imports this module.
 import { HOLE_END_PREFIX, HOLE_START_PREFIX } from '../boot-contract';
-import type { ComponentContextPartial, TemplateRoot } from '../types';
+import type { ComponentContextPartial } from '../types';
+import { assignIds, indexContextTree, wrapRange } from './context-tree';
 import { displayNameOf } from './devtools/names';
 import {
     holeOptionOf,
@@ -27,23 +28,6 @@ export interface ResolvedHoles {
     shell: RenderDependencies;
 }
 
-const isComponent = (ctx: ComponentContextPartial) =>
-    !!ctx.fingerPrint && !ctx.activity;
-
-const rootNodesOf = (ctx: ComponentContextPartial): TemplateRoot[] =>
-    Array.isArray(ctx.root) ? ctx.root : ctx.root ? [ctx.root] : [];
-
-const childrenOf = (ctx: ComponentContextPartial) => [
-    ...(ctx.children?.values() ?? []),
-    ...(ctx.arrayChildren?.values() ?? []),
-    ...(ctx.ctxScopes?.values() ?? [])
-];
-
-// Ids go into fragment URLs.
-const idNameOf = (component: string) =>
-    component.replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') ||
-    'Anonymous';
-
 /**
  * Resolves the render's holes, wraps each in boundary comments, and splits
  * the reads between the holes and the shell. Call it after the render
@@ -60,81 +44,38 @@ export const markHoles = (
     document: Document,
     serialize: () => string
 ): ResolvedHoles & { html: string } => {
-    const parentOf = new Map<
-        ComponentContextPartial,
-        ComponentContextPartial
-    >();
-    const pending = [root];
-
-    for (let ctx = pending.pop(); ctx; ctx = pending.pop()) {
-        for (const child of childrenOf(ctx)) {
-            if (!parentOf.has(child) && child !== root) {
-                parentOf.set(child, ctx);
-                pending.push(child);
-            }
-        }
-    }
-
-    const componentParentOf = (ctx: ComponentContextPartial) => {
-        let parent = parentOf.get(ctx);
-
-        while (parent && !isComponent(parent)) {
-            parent = parentOf.get(parent);
-        }
-
-        return parent;
-    };
-    const inTree = (ctx: ComponentContextPartial | undefined) =>
-        !!ctx && (ctx === root || parentOf.has(ctx));
+    const tree = indexContextTree(root);
 
     // `hole: false` moves an instance's reads to its nearest component
     // ancestor that can be a boundary.
     const visitReaders = new Set<ComponentContextPartial>();
 
     for (const [isResource, , reader] of reads) {
-        let effective = isResource || !inTree(reader) ? undefined : reader;
+        let effective = isResource || !tree.inTree(reader) ? undefined : reader;
 
         while (effective && holeOptionOf(effective) === false) {
-            effective = componentParentOf(effective);
+            effective = tree.componentParentOf(effective);
         }
 
         effective && visitReaders.add(effective);
     }
 
-    const boundaries = new Set<ComponentContextPartial>();
-
     // A visit read by the root leaves the render unsplit.
-    if (!visitReaders.has(root)) {
-        const walk = [...childrenOf(root)].reverse();
+    const ordered = visitReaders.has(root)
+        ? []
+        : tree.outermost((ctx) => {
+              const option = holeOptionOf(ctx);
 
-        for (let ctx = walk.pop(); ctx; ctx = walk.pop()) {
-            const option = isComponent(ctx) ? holeOptionOf(ctx) : undefined;
-            const isBoundary =
-                isComponent(ctx) &&
-                rootNodesOf(ctx).length > 0 &&
-                (option === true ||
-                    (option !== false && visitReaders.has(ctx)));
-
-            isBoundary
-                ? boundaries.add(ctx)
-                : walk.push(...childrenOf(ctx).reverse());
-        }
-    }
-
-    const boundaryOf = (reader: ComponentContextPartial | undefined) => {
-        for (let ctx = reader; ctx && inTree(ctx); ctx = parentOf.get(ctx)) {
-            if (boundaries.has(ctx)) {
-                return ctx;
-            }
-        }
-
-        return undefined;
-    };
+              return (
+                  option === true || (option !== false && visitReaders.has(ctx))
+              );
+          });
+    const boundaries = new Set(ordered);
     const holeReads = new Map<ComponentContextPartial, RecordedRead[]>();
     const shellReads: RecordedRead[] = [];
 
     for (const read of reads) {
-        const boundary = boundaryOf(read[2]);
+        const boundary = tree.containingBoundary(read[2], boundaries);
 
         boundary
             ? holeReads.set(boundary, [
@@ -145,52 +86,31 @@ export const markHoles = (
     }
 
     // Temporary indexes; ids are assigned in document order below.
-    const ordered = Array.from(boundaries);
+    ordered.forEach((ctx, index) =>
+        wrapRange(
+            ctx,
+            document,
+            `${HOLE_START_PREFIX}#${index}`,
+            `${HOLE_END_PREFIX}#${index}`
+        )
+    );
 
-    ordered.forEach((ctx, index) => {
-        const nodes = rootNodesOf(ctx);
-        const first = nodes[0]!;
-        const last = nodes[nodes.length - 1]!;
-
-        first.parentNode?.insertBefore(
-            document.createComment(`${HOLE_START_PREFIX}#${index}`),
-            first
-        );
-        last.parentNode?.insertBefore(
-            document.createComment(`${HOLE_END_PREFIX}#${index}`),
-            last.nextSibling
-        );
-    });
-
-    const counts = new Map<string, number>();
-    const holes: RenderHole[] = [];
-    const idOfIndex = new Map<string, string>();
-    const startMarker = new RegExp(`<!--${HOLE_START_PREFIX}#(\\d+)-->`, 'g');
     const marked = serialize();
-
-    for (const [, index] of marked.matchAll(startMarker)) {
-        const ctx = ordered[Number(index)]!;
-        const component = displayNameOf(ctx);
-        const name = idNameOf(component);
-        const count = counts.get(name) ?? 0;
-        const id = `${name}-${count}`;
-
-        counts.set(name, count + 1);
-        idOfIndex.set(index!, id);
-        holes.push({
-            component,
-            id,
-            ...summarizeReads(holeReads.get(ctx) ?? [])
-        });
-    }
-
+    const ids = assignIds(marked, HOLE_START_PREFIX, (index) =>
+        displayNameOf(ordered[index]!)
+    );
+    const holes: RenderHole[] = Array.from(ids, ([index, id]) => ({
+        component: displayNameOf(ordered[index]!),
+        id,
+        ...summarizeReads(holeReads.get(ordered[index]!) ?? [])
+    }));
     const html = marked.replace(
         new RegExp(
-            `<!--(${HOLE_START_PREFIX}|${HOLE_END_PREFIX})#(\\d+)-->`,
+            `<!--(${HOLE_START_PREFIX}|${HOLE_END_PREFIX.replace('/', '\\/')})#(\\d+)-->`,
             'g'
         ),
         (_comment, prefix: string, index: string) =>
-            `<!--${prefix}${idOfIndex.get(index)}-->`
+            `<!--${prefix}${ids.get(Number(index))}-->`
     );
 
     return { holes, html, shell: summarizeReads(shellReads) };

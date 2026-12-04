@@ -8,9 +8,11 @@ const DEFAULT_REPLAY_TYPES = ['click', 'submit'];
 // Runaway-interaction guard: recording beyond this drops the oldest entry.
 const QUEUE_CAP = 50;
 
-interface RecordedEvent {
+/** One captured interaction: the event, its served target and its index path. */
+export interface RecordedEvent {
     event: Event;
     path: number[];
+    target: Node;
 }
 
 export interface ReplaySession {
@@ -23,6 +25,13 @@ export interface ReplaySession {
     replay(): void;
     /** Detaches the capture listeners without dispatching anything. */
     stop(): void;
+    /**
+     * Removes and returns the recorded events whose served target matches,
+     * for a caller that swaps part of the tree and replays into it.
+     */
+    take(matches: (target: Node) => boolean): RecordedEvent[];
+    /** Re-dispatches taken events against the root's current tree. */
+    dispatch(recorded: RecordedEvent[]): void;
 }
 
 // The element-child index trail from `root` down to `target` — the
@@ -135,7 +144,7 @@ export const captureReplayEvents = (
             );
         }
 
-        queue.push({ event, path });
+        queue.push({ event, path, target: event.target as Node });
     };
 
     for (const eventType of eventTypes) {
@@ -148,28 +157,41 @@ export const captureReplayEvents = (
         }
     };
 
+    const dispatch = (recorded: RecordedEvent[]) => {
+        for (const { event, path } of recorded) {
+            const target = resolveIndexPath(root, path);
+
+            if (!target) {
+                loomConsole.warn(
+                    ...formatDiagnostic({
+                        detail: `target path [${path.join(', ')}] did not resolve in the hydrated tree`,
+                        event: `replay dropped a '${event.type}' event`,
+                        remedy: 'keep the served markup structurally aligned with the first client render',
+                        scope: 'hydrate'
+                    })
+                );
+                continue;
+            }
+
+            target.dispatchEvent(rebuildEvent(event));
+        }
+    };
+
     return {
+        dispatch,
         replay() {
             stop();
-
-            for (const { event, path } of queue.splice(0)) {
-                const target = resolveIndexPath(root, path);
-
-                if (!target) {
-                    loomConsole.warn(
-                        ...formatDiagnostic({
-                            detail: `target path [${path.join(', ')}] did not resolve in the hydrated tree`,
-                            event: `replay dropped a '${event.type}' event`,
-                            remedy: 'keep the served markup structurally aligned with the first client render',
-                            scope: 'hydrate'
-                        })
-                    );
-                    continue;
-                }
-
-                target.dispatchEvent(rebuildEvent(event));
-            }
+            dispatch(queue.splice(0));
         },
-        stop
+        stop,
+        take(matches) {
+            const taken = queue.filter(({ target }) => matches(target));
+
+            taken.forEach((recorded) =>
+                queue.splice(queue.indexOf(recorded), 1)
+            );
+
+            return taken;
+        }
     };
 };

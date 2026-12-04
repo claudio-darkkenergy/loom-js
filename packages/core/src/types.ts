@@ -302,6 +302,13 @@ export type ComponentOptions = {
      * `visit()`.
      */
     hole?: boolean;
+    /**
+     * Server renders only. `true` makes every instance an island (a subtree
+     * hydrated on its own on an island page); `false` never makes it one,
+     * so its interactivity counts as its parent's. Left out, an instance is
+     * an island when it's the outermost interactive one.
+     */
+    island?: boolean;
     name?: string;
 };
 

@@ -19,7 +19,11 @@ export type { ActivityRecord, InspectRecord } from './lib/devtools/console-api';
 export { setDevtoolsHook, takeBufferedEvents } from './lib/devtools/hook';
 export type { DevtoolsHook } from './lib/devtools/hook';
 export { instanceOf } from './lib/devtools/instances';
-export { displayNameOf, nameComponent } from './lib/devtools/names';
+export {
+    displayNameOf,
+    nameComponent,
+    sourceComponent
+} from './lib/devtools/names';
 export { registerDevtools } from './lib/devtools/switch';
 export type {
     DevtoolsBackend,

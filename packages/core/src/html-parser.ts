@@ -56,6 +56,16 @@ const templateCacheStore = new Map<
         statics: readonly string[];
     }
 >();
+/**
+ * The compiled plan an instance's template renders with in `document`.
+ * @param ctx A component context that has rendered.
+ * @param document The document it rendered in.
+ */
+export const planOf = (ctx: ComponentContextPartial, document: Document) =>
+    ctx.chunks
+        ? templateCacheStore.get(ctx.chunks)?.documentCache.get(document)?.plan
+        : undefined;
+
 // Component Instance Context Store
 const instanceContextStore = new WeakSet<ComponentContextPartial>();
 

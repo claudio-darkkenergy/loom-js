@@ -11,6 +11,11 @@ export type {
     VisitDependency
 } from './lib/render-dependencies';
 export type { RenderHole } from './lib/render-holes';
+export type {
+    InteractiveRoot,
+    IslandLift,
+    RenderIsland
+} from './lib/render-islands';
 export type { VisitRequest } from './lib/visit-request';
 
 import { dehydrate, serializeState } from './dehydrate';
@@ -35,6 +40,13 @@ import {
     summarizeReads
 } from './lib/render-dependencies';
 import { markHoles, type RenderHole } from './lib/render-holes';
+import {
+    type InteractiveRoot,
+    type IslandLift,
+    markIslands,
+    type RenderIsland,
+    type ResolvedIslands
+} from './lib/render-islands';
 import {
     boundedWait,
     getPendingCount,
@@ -84,6 +96,12 @@ export interface RenderPageOptions extends RenderToStringOptions {
      * default: the markup is then exactly what `renderToString` produces.
      */
     holes?: boolean;
+    /**
+     * Marks each island (the outermost interactive instance, or one with
+     * the `island` option, lifted until its props serialize) with boundary
+     * comments carrying its source key and props, and reports it.
+     */
+    islands?: boolean;
 }
 
 /** What `renderPage` resolves. */
@@ -97,6 +115,12 @@ export interface RenderPageResult {
     holes?: RenderHole[];
     /** With `holes: true`: the reads made outside every hole. */
     shell?: RenderDependencies;
+    /** With `islands: true`: each island in document order. Empty with an interactive root. */
+    islands?: RenderIsland[];
+    /** With `islands: true` and an interactive root: its component and signals. */
+    interactiveRoot?: InteractiveRoot;
+    /** With `islands: true`: boundaries that moved to a parent, and why. */
+    lifts?: IslandLift[];
     /** The rendered markup, as `renderToString` returns it. */
     html: string;
     /** The dehydrated state, as `serializeState(dehydrate(window))` returns it. */
@@ -400,7 +424,11 @@ export const renderToString = (
  */
 export const renderPage = (
     app: ContextFunction,
-    { holes: withHoles = false, ...options }: RenderPageOptions
+    {
+        holes: withHoles = false,
+        islands: withIslands = false,
+        ...options
+    }: RenderPageOptions
 ): Promise<RenderPageResult> =>
     enqueueRender(async () => {
         const domWindow = options.window as DomWindow;
@@ -414,19 +442,35 @@ export const renderPage = (
                 options,
                 (settledWindow, root, serialize) => {
                     const reads = stopRecording(settledWindow);
-                    const dependencies = summarizeReads(reads);
+                    const { document } = settledWindow;
+                    let islandResult: ResolvedIslands | undefined;
+                    // Island comments go in after hole comments, so an
+                    // island nests inside its hole's fragment.
+                    const serializeWithIslands = () => {
+                        if (!withIslands) {
+                            return serialize();
+                        }
 
-                    result = withHoles
-                        ? {
-                              dependencies,
-                              ...markHoles(
-                                  root,
-                                  reads,
-                                  settledWindow.document,
-                                  serialize
-                              )
-                          }
-                        : { dependencies, html: serialize() };
+                        const { html, ...resolved } = markIslands(
+                            root,
+                            reads,
+                            document,
+                            serialize
+                        );
+
+                        islandResult = resolved;
+
+                        return html;
+                    };
+                    const marked = withHoles
+                        ? markHoles(root, reads, document, serializeWithIslands)
+                        : { html: serializeWithIslands() };
+
+                    result = {
+                        dependencies: summarizeReads(reads),
+                        ...marked,
+                        ...islandResult
+                    };
 
                     return result.html;
                 }
