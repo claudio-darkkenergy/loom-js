@@ -9,6 +9,7 @@ import '@loom-js/pink/icons.css';
 import '@loom-js/pink/pink.css';
 
 import { App } from './app';
+import { syncDocumentTitle } from './logic/document-title';
 
 if (__DEV__) {
     // esbuild's live-reload hook. The define makes this dead code in prod,
@@ -67,6 +68,7 @@ const boot = () => {
         globalConfig: {
             debug: false
         },
+        onAppMounted: syncDocumentTitle,
         // The shell owns the root; the `body` fallback only covers a stale
         // cached shell from before the slot existed.
         root: document.getElementById(APP_ROOT_ID) ?? undefined

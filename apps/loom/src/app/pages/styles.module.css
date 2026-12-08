@@ -3,33 +3,6 @@
     --side-nav-width: 12.5rem;
 }
 
-.header {
-    .headerCol1 {
-        block-size: 2.5rem;
-    }
-
-    .topNav a {
-        color: hsl(var(--brand-color-1));
-
-        &:hover {
-            text-decoration: underline;
-        }
-
-        &.socialLink {
-            height: 20px;
-        }
-    }
-
-    /* Mobile: the brand gets the first row; search and the top nav share
-       the second, which keeps the nav from running off-screen. */
-    @media (width < 768px) {
-        gap: 0.25rem;
-        grid-template-areas:
-            'col-1 col-1'
-            'col-3 col-2';
-    }
-}
-
 .homeHeroGraphic {
     mask-image: radial-gradient(circle at center, black 35%, transparent 70%);
 }

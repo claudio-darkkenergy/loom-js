@@ -409,6 +409,8 @@ The report gives each route's hydration mode, its islands, and the JS it loads a
 
 The manifest records each route's `hydrate`: the mode, whether it was `auto` or `explicit`, its islands with source keys and signals, the boundaries that moved to a parent and why, and, for an `app` route, the root's signals. If inference collapses a page you expected to split, the root's signals say what to move into a child, and `island: false` on a component keeps it from being a boundary.
 
+[From app to islands](/docs/hydration#from-app-to-islands) walks through one app's report going from `app` to `islands`. [When islands pay off](/docs/hydration#when-islands-pay-off) explains why that app still chose `app`, and [Limitations](/docs/hydration#limitations) lists what islands can't do.
+
 ## TypeScript
 
 Built in. The app's sources, the prerender entry and `loom.config.ts` itself are TypeScript with no loader step: esbuild transpiles them, and `paths` aliases resolve from the nearest `tsconfig.json`. Transpile only, though — nothing here type-checks. Keep `tsc --noEmit` as a separate script, include `loom.config.ts` in the tsconfig's `include` so it is checked too, and note that the package's typings reference `@types/node`, so `process.env` in the config needs no extra setup.

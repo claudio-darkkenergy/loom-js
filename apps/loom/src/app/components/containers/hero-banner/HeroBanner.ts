@@ -6,17 +6,17 @@ import {
     simple,
     type TemplateTagValue
 } from '@loom-js/core';
-import {
-    PinkButtonsList,
-    PinkContainer,
-    type PinkButtonProps
-} from '@loom-js/pink';
+import { PinkButtonsList, PinkContainer } from '@loom-js/pink';
 import classNames from 'classnames';
 
 import styles from './HeroBanner.module.css';
+import {
+    RouteButton,
+    type RouteButtonProps
+} from '@/app/components/navigation/route-button';
 
 type HeroBannerProps = ComponentInputProps<{
-    ctas?: PinkButtonProps[];
+    ctas?: RouteButtonProps[];
     description?: TemplateTagValue;
     imgProps?: PictureProps;
     title?: TemplateTagValue;
@@ -53,7 +53,12 @@ export const HeroBanner = simple<HeroBannerProps>(
                         ctas &&
                             PinkButtonsList({
                                 className: 'u-main-center',
-                                itemProps: ctas
+                                children: ctas.map((cta) =>
+                                    el('li')({
+                                        className: 'buttons-list-item',
+                                        children: RouteButton(cta)
+                                    })
+                                )
                             })
                     ]
                 })

@@ -1,14 +1,8 @@
-import {
-    type ComponentOutputProps,
-    type RouteValue,
-    watchRoute
-} from '@loom-js/core';
+import { type RouteValue, watchRoute } from '@loom-js/core';
 
-import { topic } from '../activity/selected-content';
+import { topic } from './activity/selected-content';
 import { sectionTitle, topicPageTitle } from '@/app/page-title';
 import { RoutePath } from '@/app/pages/constants';
-
-type TitleHost = Pick<ComponentOutputProps, 'onMounted' | 'onUnmounted'>;
 
 const docsTopicTitle = (topicSlug: string | undefined) => {
     const heldTopic = topic.value();
@@ -31,27 +25,21 @@ const titleOf = ({ matchedRoute, params }: RouteValue) =>
 /**
  * Keeps `document.title` on the current route's title — the prerendered one
  * on first paint, then each navigation's, including a docs topic's once its
- * content lands. Browser-only: the watchers start in `onMounted`.
+ * content lands. The app boot starts it once it mounts; it lives as long as
+ * the page. Island pages never run the app boot, and each document carries
+ * its own title.
  */
-export const useDocumentTitle = ({ onMounted, onUnmounted }: TitleHost) => {
+export const syncDocumentTitle = () => {
     let currentRoute: RouteValue | undefined;
     const applyTitle = () => {
         if (currentRoute) {
             document.title = titleOf(currentRoute);
         }
     };
-    const teardowns: (() => void)[] = [];
 
-    onMounted(() => {
-        teardowns.push(
-            watchRoute(({ value: routeValue }) => {
-                currentRoute = routeValue;
-                applyTitle();
-            }),
-            topic.watch(applyTitle)
-        );
+    watchRoute(({ value: routeValue }) => {
+        currentRoute = routeValue;
+        applyTitle();
     });
-    onUnmounted(() =>
-        teardowns.splice(0).forEach((unsubscribe) => unsubscribe())
-    );
+    topic.watch(applyTitle);
 };

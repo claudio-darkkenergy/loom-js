@@ -212,8 +212,11 @@ it sits before `build-tool`.
 
 ### 11. `hydration`
 
-- **Outline:** Settle-and-swap · `hydrate` · `settled` · The swap · Islands (`hydrateIslands`) ·
-  Semantics worth knowing
+- **Outline:** Settle-and-swap · `hydrate` · `settled` · The swap · Islands (From app to islands ·
+  When islands pay off · Limitations · `hydrateIslands`) · Semantics worth knowing. The walkthrough's
+  code and numbers come from the docs app (`apps/loom/src/app/pages/layout.ts`,
+  `components/site-header`, `components/navigation/route-button`, `pages/benchmarks/index.ts`;
+  measurements in `openspec/changes/archive/*-docs-app-islands/notes.md`).
 - **Source:** `src/hydrate.ts`, `src/hydrate-islands.ts`, `src/settled.ts`, `src/lib/settlement.ts`,
   `src/lib/event-replay.ts`, `src/lib/hydrating-roots.ts`, `src/lib/render-islands.ts`,
   `src/lib/context-tree.ts`, `src/lib/static-activities.ts`, `src/lib/document-mode.ts`,

@@ -1,9 +1,5 @@
 import { getImageUrl } from '@loom-js/contentful';
-import {
-    type ContextFunction,
-    route,
-    type SimpleComponent
-} from '@loom-js/core';
+import { type ContextFunction, type SimpleComponent } from '@loom-js/core';
 import classNames from 'classnames';
 
 import styles from './styles.module.css';
@@ -48,8 +44,7 @@ const Home: SimpleComponent = (props) => {
                 {
                     children: 'Get Started',
                     href: '/docs/getting-started',
-                    isBig: true,
-                    onClick: route
+                    isBig: true
                 }
             ]
         }),

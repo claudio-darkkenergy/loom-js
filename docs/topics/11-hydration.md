@@ -106,6 +106,119 @@ Two component options override the inference:
 - `component(template, { island: true })` makes every instance an island, whether or not it has signals. Use it for a component that does its browser work some other way, such as drawing into a canvas from `onRendered`.
 - `component(template, { island: false })` never makes the instance an island. Its signals count as its parent's.
 
+### From app to islands
+
+This site's docs app started with every page reporting:
+
+```text
+/ → static (reads no visit input or resources) hydrate: app (root PageLayout: mounted, unmounted)
+```
+
+Its root layout did browser work of its own: a keyboard shortcut and a title watcher (both `onMounted`) and a header effect on a shared activity. So the root was interactive, and every page hydrated whole.
+
+```ts
+// Before: the root has signals, so every page hydrates whole.
+const PageLayout = component((html, { children, ...hooks }) => {
+    useSearchShortcut(hooks); // onMounted + onUnmounted
+    useDocumentTitle(hooks); // onMounted + onUnmounted
+
+    return html`
+        <div id="layout">
+            <${PinkGridHeader}>
+                <div slot="col1">
+                    ${layoutState.effect(({ value }) => HeaderBrand(value))}
+                </div>
+                <${SearchTrigger} slot="col3" />
+            </>
+            ${DocsSearchHost()}
+            <main>${children}</main>
+        </div>
+    `;
+});
+```
+
+Each signal moved to the component it belongs to. The header became its own exported component with no props. The search host took the shortcut, since it owns the dialog the shortcut opens. Title syncing moved into the app boot, because only an app-hydrated page navigates client-side.
+
+```ts
+// After: the root has no signals; the header and search host carry their own.
+export const SiteHeader = component(
+    (html) => html`
+        <${PinkGridHeader}>
+            <div slot="col1">
+                ${layoutState.effect(({ value }) => HeaderBrand(value))}
+            </div>
+            <${SearchTrigger} slot="col3" />
+        </>
+    `
+);
+
+const PageLayout = component(
+    (html, { children }) => html`
+        <div id="layout">
+            ${SiteHeader()} ${DocsSearchHost()}
+            <main>${children}</main>
+        </div>
+    `
+);
+
+// bootstrap.ts: only the app boot syncs titles.
+hydrate({ app: App(), onAppMounted: syncDocumentTitle, root });
+```
+
+That alone still hydrated every page whole, now for a different reason:
+
+```text
+/ → static (reads no visit input or resources) hydrate: app (root PageLayout: lift from PinkGridHeader: prop `slots` is not plain JSON)
+```
+
+The search trigger sat in one of the grid header's slots, and slot values aren't JSON, so the boundary lifted. Making `SiteHeader` the boundary fixed that: its own props are empty. Two more lifts needed fixing.
+
+A call-to-action passed the router's click handler down as a prop. A component that binds it itself has plain-JSON props:
+
+```ts
+export const RouteButton = component<{ children: string; href: string }>(
+    (html, { children, href }) => html`
+        <${PinkButton} href=${href} onClick=${route}>${children}</>
+    `
+);
+```
+
+The benchmark results rendered from a module-scope activity, which makes the view interactive. Owning the activity makes it static:
+
+```ts
+export const BenchResultsView = component((html, { onCreated, own }) => {
+    const results = own(createBenchResults);
+
+    onCreated(() => results.update(null));
+
+    return html`${results.effect(({ value }) => ResultsTables(value))}`;
+});
+```
+
+With those changes, the build found islands:
+
+```text
+/ → static (reads no visit input or resources) hydrate: islands (SiteHeader-0, DocsSearchHost-0, RouteButton-0) (3 island(s), static root), boot JS 36.6 KB vs app 37.1 KB
+```
+
+### When islands pay off
+
+The same report line shows why this site still hydrates as `app`. Boot JS went from 37.1 KB to 36.6 KB: every island page loads core's runtime (23.4 KB of it here), and the header island needs Pink's button and nav, which is most of what the app entry loads anyway. Main-thread script time did drop, from 44 ms to 11 ms on the home page with the CPU throttled 4×. On a docs topic, the most islands could save is the page's 55 ms of script, out of 361 ms of main-thread work that is mostly layout and paint. Getting there would mean restructuring how topics load their content, and giving up client-side navigation between topics. So the site sets `render: { hydrate: { mode: 'app' } }` and keeps the islands-ready shell for later.
+
+Islands pay off when a page is large and mostly static, and its interactive parts are small next to the whole app: a few widgets on a long article, a marketing page with a signup form. They save little when every island needs most of the runtime anyway, or when the page's cost is layout and paint rather than script. Build both ways and compare the report's boot JS line before you decide.
+
+### Limitations
+
+- **Islands are found at build time.** Only what the probe render sees gets an importer. An island that first appears on a request-rendered page keeps its served markup and logs a warning. Render it in a probed route, or give it `island: true`, so the build knows it.
+- **Navigation from an island page is a document load.** An island page has no route table. Links still work, as ordinary page loads. Cached pages load fast, and prefetching (for example with speculation rules) makes them faster.
+- **Props must be plain JSON.** A function, an activity, a named-slot value or interactive `children` lifts the boundary to the parent. When lifting reaches the root, the page hydrates whole. Bind handlers inside the island, and keep shared state in a module the islands import rather than in props.
+- **Only exported top-level components can be islands.** The build imports an island by its module and export name. `el()` wrappers, `simple()` components and components declared inside functions can't be, so their interactive content lifts.
+- **An instance that renders nothing is never an island.** It has no range to swap. Give it an element if it needs to hydrate, as the search host above does.
+- **Selection only runs in production.** Development builds hydrate as `app`, so test islands against a production build (`loom build`, then `loom serve`).
+- **Every island page loads core's runtime.** On small pages, islands boot JS can match the app entry, as above.
+- **State is trimmed to what islands read.** Resources only the static markup read aren't sent, so code outside the islands can't count on them in the browser.
+- **Props are serialized next to their markup.** Large props, such as a code sample's text, appear twice in the page.
+
 ### hydrateIslands
 
 `hydrateIslands({ registry, root, globalConfig, maxWait, replayEvents })` - The boot for island pages. The build generates the entry that calls it, so apps rarely call it themselves.

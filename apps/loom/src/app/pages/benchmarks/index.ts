@@ -1,5 +1,10 @@
 import { OP_IDS } from '@loom-js/bench';
-import { el, type SimpleComponent, type TemplateTagValue } from '@loom-js/core';
+import {
+    component,
+    el,
+    type SimpleComponent,
+    type TemplateTagValue
+} from '@loom-js/core';
 import { PinkContainer } from '@loom-js/pink';
 import classNames from 'classnames';
 
@@ -22,23 +27,93 @@ import {
     SkeletonLoader
 } from '@/app/components/content/skeleton-loader';
 import {
-    benchResults,
+    createBenchResults,
     isBenchFailure
 } from '@/app/logic/activity/bench-results';
-import { useBenchResults } from '@/app/logic/hooks';
 
 const Section = (title: string, children: TemplateTagValue) =>
     SecondaryContainer({ title, children });
 
 /**
- * The benchmarks page: loom against react, vue, svelte, solid and a vanilla
- * baseline, from the results the build measured. Renders a skeleton while the
- * results load on a client navigation; a prerendered load has them already.
+ * The results, from data this instance owns: it renders a skeleton while
+ * they load on a client navigation, and nothing outside updates it, so a
+ * prerendered page ships no JS for it.
  */
-const Benchmarks: SimpleComponent = (props) => {
-    useBenchResults();
+export const BenchResultsView = component((html, { onCreated, own }) => {
+    const results = own(createBenchResults);
 
-    return PinkContainer({
+    onCreated(() => results.update(null));
+
+    return html`
+        ${results.effect(({ value }) => {
+            if (isBenchFailure(value)) {
+                return ContentLoadError({ message: value.benchError });
+            }
+
+            if (!value) {
+                return SkeletonLoader({
+                    bones: [Bones.detailsDouble, Bones.box, Bones.boxTall]
+                });
+            }
+
+            const baseline = findBaseline(value);
+
+            if (!baseline) {
+                return ContentLoadError({
+                    message: 'The results carry no vanilla baseline.'
+                });
+            }
+
+            const frameworks = orderFrameworks(value.frameworks, OP_IDS);
+
+            return [
+                el('div')({
+                    className: classNames(
+                        styles.lead,
+                        'u-flex-vertical u-gap-16'
+                    ),
+                    children: [
+                        el('p')({
+                            children:
+                                'The same table app, written once per framework, driven through the same operations in the same browser on the same machine. Vanilla JavaScript is the baseline; every other number is shown with its ratio to that.'
+                        }),
+                        RunCaption({ results: value })
+                    ]
+                }),
+                Section('DOM operations', OpsTable({ baseline, frameworks })),
+                Section('Bundle size', BundleBars({ frameworks })),
+                Section(
+                    'Startup',
+                    MetricTable({
+                        baseline,
+                        format: formatMs,
+                        frameworks,
+                        label: 'Time to first render',
+                        read: ({ startupMs }) => startupMs.median
+                    })
+                ),
+                Section(
+                    'Memory',
+                    MetricTable({
+                        baseline,
+                        format: formatBytes,
+                        frameworks,
+                        label: 'Heap after 1,000 rows',
+                        read: ({ heapBytes }) => heapBytes.median
+                    })
+                ),
+                Section('Methodology', Methodology({}))
+            ];
+        })}
+    `;
+});
+
+/**
+ * The benchmarks page: loom against react, vue, svelte, solid and a vanilla
+ * baseline, from the results the build measured.
+ */
+const Benchmarks: SimpleComponent = (props) =>
+    PinkContainer({
         ...props,
         is: el('div'),
         className: classNames(styles.page, 'u-padding-32'),
@@ -47,71 +122,8 @@ const Benchmarks: SimpleComponent = (props) => {
                 className: 'heading-level-3',
                 children: 'Benchmarks'
             }),
-            benchResults.effect(({ value }) => {
-                if (isBenchFailure(value)) {
-                    return ContentLoadError({ message: value.benchError });
-                }
-
-                if (!value) {
-                    return SkeletonLoader({
-                        bones: [Bones.detailsDouble, Bones.box, Bones.boxTall]
-                    });
-                }
-
-                const baseline = findBaseline(value);
-
-                if (!baseline) {
-                    return ContentLoadError({
-                        message: 'The results carry no vanilla baseline.'
-                    });
-                }
-
-                const frameworks = orderFrameworks(value.frameworks, OP_IDS);
-
-                return [
-                    el('div')({
-                        className: classNames(
-                            styles.lead,
-                            'u-flex-vertical u-gap-16'
-                        ),
-                        children: [
-                            el('p')({
-                                children:
-                                    'The same table app, written once per framework, driven through the same operations in the same browser on the same machine. Vanilla JavaScript is the baseline; every other number is shown with its ratio to that.'
-                            }),
-                            RunCaption({ results: value })
-                        ]
-                    }),
-                    Section(
-                        'DOM operations',
-                        OpsTable({ baseline, frameworks })
-                    ),
-                    Section('Bundle size', BundleBars({ frameworks })),
-                    Section(
-                        'Startup',
-                        MetricTable({
-                            baseline,
-                            format: formatMs,
-                            frameworks,
-                            label: 'Time to first render',
-                            read: ({ startupMs }) => startupMs.median
-                        })
-                    ),
-                    Section(
-                        'Memory',
-                        MetricTable({
-                            baseline,
-                            format: formatBytes,
-                            frameworks,
-                            label: 'Heap after 1,000 rows',
-                            read: ({ heapBytes }) => heapBytes.median
-                        })
-                    ),
-                    Section('Methodology', Methodology({}))
-                ];
-            })
+            BenchResultsView()
         ]
     });
-};
 
 export default Benchmarks;

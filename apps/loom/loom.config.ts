@@ -121,6 +121,9 @@ export default defineConfig<LoomPrerenderBundle>({
             ].join('\n'),
         title: sectionTitle
     },
+    // Islands measured no byte saving here: every island needs the core
+    // chunk, so boot JS matched the app entry. The app keeps SPA navigation.
+    render: { hydrate: { mode: 'app' } },
     prerender: {
         artifacts: async ({ bundle, outDir }) => {
             const listedSections = await bundle.listDocsSections();
