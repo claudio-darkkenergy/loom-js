@@ -107,6 +107,7 @@ export default defineConfig(({ mode }) => ({
         /* see Prerendering */
     },
     devtools: 'dev', // 'dev' (default) | 'lazy' | false
+    templates: 'precompile', // 'precompile' (default) | 'runtime'
     esbuild: (options) => options // escape hatch, applied last
 }));
 ```
@@ -132,6 +133,27 @@ The default shell is a `<head>` with the title, charset and viewport metas, your
 The prerender bundle names each top-level `const X = component(…)` / `defineElement(…)` after its binding, and gives each exported one a source key, `<module path>#<export name>`, which the [islands entry](#hydration-modes) imports it by. Names show up in render-mode reasons and hole and island ids. An explicit `name` always wins. To keep these out of what the browser loads, a production build bundles twice with the same options and entries: the client build is left alone, and only the second build's prerender bundle is annotated. The same entries give the same css-module class names, so the prerendered markup matches your stylesheets. In development, the one build is annotated only when devtools is on.
 
 `devtools` decides where the [Devtools](/docs/devtools) inspector is available. `'dev'` (the default) wires it into development builds; `'lazy'` into production builds too; `false` never. Where it's available, the tool registers a lazy loader for `@loom-js/devtools` — no route's initial bundle grows, and the code loads only when `loom.devtools.enable()` runs — names your components in the client too, and labels every `const x = activity(…)` or `const x = own(() => activity(…))`, at any depth, after its binding. Source keys never go into client code. An explicit `label` always wins. The default skips both quietly when `@loom-js/devtools` isn't installed; an explicit `'dev'` or `'lazy'` without the package fails the build.
+
+### Templates
+
+The build reads every component template once, at build time, and your bundles ship without core's template reader. That takes 2–3 KB gzip off every page: 2.2 KB on each page of this site, and 3.2 KB on a page with a single island. You write components exactly as before. The build finds each `html` template by the component it belongs to, in your code and in libraries like Pink, and runs the same code on it that core would run in the browser. The parsed markup still becomes DOM in the browser, so `appendEvents` and `globalConfig.token` keep working.
+
+Two kinds of template stop the build, with the file and line:
+
+- **Malformed component syntax**, such as a `<${Card}>` that never closes. Without precompilation this would fail at first render.
+- **A template the build can't trace to a component**, usually `html` handed to a helper:
+
+```ts
+// Fails the build: `row` gets `html` as an argument.
+const row = (html, item) => html`<li>${item}</li>`;
+const List = component((html, { items }) => html`<ul>${items.map((item) => row(html, item))}</ul>`);
+
+// Builds: the row is a component of its own.
+const Row = component((html, { item }) => html`<li>${item}</li>`);
+const List = component((html, { items }) => html`<ul>${items.map((item) => Row({ item }))}</ul>`);
+```
+
+`templates: 'runtime'` keeps the reader in your bundles instead. The build still precompiles every template it can trace, and the rest are read in the browser. Malformed syntax fails the build either way.
 
 ### The `esbuild` escape hatch
 
@@ -433,5 +455,7 @@ await build(resolved);
 ## Raw esbuild and other bundlers
 
 The shell layer under the tool is its own package, `@loom-js/esbuild-plugin-html-split`: an esbuild plugin that reads the build's metafile and emits one shell per route from a template that sees which chunks are shared, which belong to a route, which are only reached by `import()`, and which CSS each route owns. If you already run esbuild yourself, use it directly — the plugin's README documents its options, the template args and the chunk-classification rules — and the prerender loop in [Server Rendering](/docs/server-rendering) covers the rest.
+
+Outside `loom build`, templates are read in the browser, with no setup: everything works, without the [precompilation](#templates) saving.
 
 Adapters for vite and webpack are planned. The config surface above is deliberately bundler-neutral so they can sit under the same fields.

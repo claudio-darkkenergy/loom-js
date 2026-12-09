@@ -8,10 +8,12 @@ import type { BuildOptions } from 'esbuild';
 import { copy } from 'esbuild-plugin-copy';
 
 import type { ResolvedConfig } from './config';
-import { devtoolsPlugin } from './devtools-plugin';
+import { devtoolsStage } from './devtools-plugin';
 import { ISLANDS_ENTRY_NAME } from './islands';
 import { ISLANDS_ENTRY_MODULE, islandsEntryPlugin } from './islands-entry';
+import { sourcePlugin } from './source-plugin';
 import { PRERENDER_ENTRY_NAME, createTemplate } from './template';
+import { templatesStage } from './templates-stage';
 import path from 'node:path';
 
 export const SPA_ENTRY_NAME = 'static/js/spa';
@@ -61,7 +63,13 @@ export const createBuildOptions = (
         entryPoints[ISLANDS_ENTRY_NAME] = ISLANDS_ENTRY_MODULE;
     }
 
-    const define: Record<string, string> = { __DEV__: String(!isProd) };
+    const templates = config.templates ?? 'precompile';
+    // Core reads templates at runtime only without this; precompiled builds
+    // drop the reader.
+    const define: Record<string, string> = {
+        __DEV__: String(!isProd),
+        __LOOM_PRECOMPILED_TEMPLATES__: String(templates === 'precompile')
+    };
 
     for (const [name, value] of Object.entries(config.define)) {
         define[name] = JSON.stringify(value);
@@ -120,16 +128,19 @@ export const createBuildOptions = (
             ...(islandsEntry !== undefined
                 ? [islandsEntryPlugin(islandsEntry, config.root)]
                 : []),
-            devtoolsPlugin({
-                active:
-                    config.devtools === 'lazy' ||
-                    (config.devtools === 'dev' && !isProd),
-                entry: entryPoints[SPA_ENTRY_NAME]!,
-                explicit: config.devtoolsExplicit,
-                sourceKeys,
-                root: config.root,
-                setting: config.devtools
-            })
+            sourcePlugin([
+                devtoolsStage({
+                    active:
+                        config.devtools === 'lazy' ||
+                        (config.devtools === 'dev' && !isProd),
+                    entry: entryPoints[SPA_ENTRY_NAME]!,
+                    explicit: config.devtoolsExplicit,
+                    sourceKeys,
+                    root: config.root,
+                    setting: config.devtools
+                }),
+                templatesStage(templates)
+            ])
         ],
         sourcemap: !isProd,
         splitting: true

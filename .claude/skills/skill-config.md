@@ -153,19 +153,19 @@ App entry files, all under `src/app/`: `bootstrap.ts` is the self-booting client
 
 ### Build & config
 
-| File                                       | Purpose                                                                                                                   |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
-| `apps/loom/loom.config.ts`                 | `@loom-js/build` config for apps/loom (routes, html, prerender hooks; dev port 9092)                                      |
-| `apps/sandbox/loom.config.ts`              | `@loom-js/build` config for apps/sandbox (dev port 1001)                                                                  |
-| `apps/bench/src/apps/<fw>/`                | One bench-app implementation per framework; `src/shared/` holds the DOM contract + data                                   |
-| `apps/bench/src/runner/`                   | Puppeteer runner: build, measure, validate, write `results/latest.json` (turbo output)                                    |
-| `apps/bench/src/types.ts`                  | `BenchResults` schema — the only module the loom app imports from `@loom-js/bench`                                        |
-| `apps/bench/tests/`                        | `node --test` suites for the runner's pure modules (`pnpm -F @loom-js/bench test-ci`)                                     |
-| `packages/build/src/`                      | The build tool: config, esbuild assembly, template, prerender steps, render modes, server handler, serve, dev runner, CLI |
-| `packages/core/rollup.config.ts`           | Rollup build config for @loom-js/core                                                                                     |
-| `packages/core/web-test-runner.config.mjs` | @web/test-runner config                                                                                                   |
-| `lib/typescript-config/base.json`          | Base tsconfig — strict, noUncheckedIndexedAccess, ES2022, NodeNext                                                        |
-| `.prettierrc`                              | Formatting config — see Formatting notes below                                                                            |
+| File                                       | Purpose                                                                                                                                                                                                 |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `apps/loom/loom.config.ts`                 | `@loom-js/build` config for apps/loom (routes, html, prerender hooks; dev port 9092)                                                                                                                    |
+| `apps/sandbox/loom.config.ts`              | `@loom-js/build` config for apps/sandbox (dev port 1001)                                                                                                                                                |
+| `apps/bench/src/apps/<fw>/`                | One bench-app implementation per framework; `src/shared/` holds the DOM contract + data                                                                                                                 |
+| `apps/bench/src/runner/`                   | Puppeteer runner: build, measure, validate, write `results/latest.json` (turbo output)                                                                                                                  |
+| `apps/bench/src/types.ts`                  | `BenchResults` schema — the only module the loom app imports from `@loom-js/bench`                                                                                                                      |
+| `apps/bench/tests/`                        | `node --test` suites for the runner's pure modules (`pnpm -F @loom-js/bench test-ci`)                                                                                                                   |
+| `packages/build/src/`                      | The build tool: config, esbuild assembly, source stages (devtools, templates; `acorn` parses for the template rewrite), template, prerender steps, render modes, server handler, serve, dev runner, CLI |
+| `packages/core/rollup.config.ts`           | Rollup build config for @loom-js/core                                                                                                                                                                   |
+| `packages/core/web-test-runner.config.mjs` | @web/test-runner config                                                                                                                                                                                 |
+| `lib/typescript-config/base.json`          | Base tsconfig — strict, noUncheckedIndexedAccess, ES2022, NodeNext                                                                                                                                      |
+| `.prettierrc`                              | Formatting config — see Formatting notes below                                                                                                                                                          |
 
 **Formatting notes**
 

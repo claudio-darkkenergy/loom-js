@@ -5,6 +5,7 @@ import type {
     TemplateTagValue,
     Unsubscriber
 } from '../../types';
+import type { AttrSlots } from './attr-slot-markers';
 
 // How a dynamic path applies its value: a text node, a standard attribute,
 // a dom-event listener, the `$attrs`/`$on`/`$props` specials, or any other
@@ -56,3 +57,46 @@ export type SlotApplier = (
     ctx: ComponentContextPartial,
     index: number
 ) => void;
+
+// Where a derived slot's value comes from: an interpolation index, a constant
+// from a static prop, or a compiled component element. Plain data, so the
+// build can emit it.
+export type ValueSource = ComponentSource | number | { value: string | true };
+
+// A children or named-slot region: its template and the sources of its values.
+export interface RegionSource {
+    template: PrecompiledTemplate | string[];
+    values: ValueSource[];
+}
+
+// A component element: the tag's interpolation index, its props in order (a
+// `null` name spreads), and its children and named-slot regions.
+export interface ComponentSource {
+    children?: RegionSource;
+    props: [string | null, ValueSource][];
+    slots?: [string, RegionSource][];
+    tag: number;
+}
+
+// What the string stages read from a template's text, before any document.
+// `values` is `null` when the interpolations pass through unchanged.
+export interface TemplateReading {
+    attrSlots: AttrSlots;
+    fragment: boolean;
+    statics: readonly string[];
+    tableContentTokens: ReadonlySet<number> | null;
+    values: ValueSource[] | null;
+}
+
+/**
+ * A template read at build time: a `TemplateReading` as plain data. Attribute
+ * slots are `[gap, name, quote, start]`; `table` lists the table-content
+ * token gaps and is present only for table markup.
+ */
+export interface PrecompiledTemplate {
+    attrSlots?: [number, string, string, number][];
+    fragment?: true;
+    statics: string[];
+    table?: number[];
+    values?: ValueSource[];
+}

@@ -1,4 +1,5 @@
 import { scanMarkup } from './scan-markup';
+import { TABLE_CONTENT_SCOPE, TABLE_TAG } from './table-tags';
 
 // Table-scope scanning (`table-aware-template-parsing`): classifies a
 // template's final statics before the native parser sees them, so table
@@ -19,12 +20,6 @@ export interface TableScope {
 
 // Table-part tags — invalid as a body-context fragment root.
 const TABLE_PART_TAG = /^(?:caption|col|colgroup|tbody|td|tfoot|th|thead|tr)$/;
-// Any tag that puts the parser into a table insertion mode somewhere.
-const TABLE_TAG = /^(?:caption|col|colgroup|table|tbody|td|tfoot|th|thead|tr)$/;
-// Elements whose content model rejects character tokens — a slot token
-// directly inside one needs a comment marker. `td`/`th`/`caption` allow text,
-// so they are deliberately absent.
-const TABLE_CONTENT_SCOPE = /^(?:colgroup|table|tbody|tfoot|thead|tr)$/;
 // Cheap sniff for the no-table fast path — tag names never span chunk
 // boundaries (interpolations sit only in text or attribute-value positions),
 // so a per-chunk test is sound.

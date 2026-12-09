@@ -1,4 +1,4 @@
-import { makeComponentGetter } from './emit';
+import { toComponentSource } from './emit';
 import {
     BAD_ATTR_INTERPOLATION,
     BAD_SLOT_LABEL,
@@ -234,7 +234,7 @@ export const scan = (chunks: ArrayLike<string>, last: number): Region => {
                                   frame.slotLabel
                               )
                             : region,
-                        makeComponentGetter(frame)
+                        toComponentSource(frame)
                     );
                     return pos + 2;
                 }
@@ -319,7 +319,7 @@ export const scan = (chunks: ArrayLike<string>, last: number): Region => {
 
                             frame.slotLabel = value;
                         } else {
-                            frame.props.push([name, () => value]);
+                            frame.props.push([name, { value }]);
                         }
 
                         pos = closeQuote + 1;
@@ -368,7 +368,7 @@ export const scan = (chunks: ArrayLike<string>, last: number): Region => {
                     }
 
                     // Boolean shorthand.
-                    frame.props.push([name, () => true]);
+                    frame.props.push([name, { value: true }]);
                     pos = nameEnd;
                     continue;
                 }
@@ -471,7 +471,7 @@ export const scan = (chunks: ArrayLike<string>, last: number): Region => {
                         closedFrame.slotLabel && parentFrame
                             ? slotRegionFor(parentFrame, closedFrame.slotLabel)
                             : region,
-                        makeComponentGetter(closedFrame)
+                        toComponentSource(closedFrame)
                     );
                     pos = openAngle + 3;
                     continue;
@@ -571,20 +571,14 @@ export const scan = (chunks: ArrayLike<string>, last: number): Region => {
                 const valueIndex = chunkIndex - 1;
                 const name = pendingValueName;
 
-                (attrsFrame as Frame).props.push([
-                    name,
-                    (interpolations) => interpolations[valueIndex]
-                ]);
+                (attrsFrame as Frame).props.push([name, valueIndex]);
                 pendingValueName = null;
                 expectSeparator = true;
             } else if (pendingSpread) {
                 // The interpolation before this chunk was a spread value.
                 const valueIndex = chunkIndex - 1;
 
-                (attrsFrame as Frame).props.push([
-                    null,
-                    (interpolations) => interpolations[valueIndex]
-                ]);
+                (attrsFrame as Frame).props.push([null, valueIndex]);
                 pendingSpread = false;
                 expectSeparator = true;
             }
@@ -600,7 +594,7 @@ export const scan = (chunks: ArrayLike<string>, last: number): Region => {
             // An ordinary interpolation — passes through untouched.
             const valueIndex = chunkIndex;
 
-            pushSlot(region, (interpolations) => interpolations[valueIndex]);
+            pushSlot(region, valueIndex);
         }
     }
 

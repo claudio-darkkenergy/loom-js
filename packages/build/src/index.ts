@@ -31,6 +31,7 @@ export type {
     RouteMeta,
     ServerOptions,
     StitchMode,
+    TemplatesSetting,
     VisitDependency
 } from './config';
 export { dev, type DevOptions } from './dev';
@@ -41,6 +42,8 @@ export {
     injectComponentNames
 } from './devtools-plugin';
 export { outputClosure } from './prerender-build';
+export { sourcePlugin } from './source-plugin';
+export { templatesStage } from './templates-stage';
 export {
     DOCUMENT_ROUTES_GLOBAL,
     ISLANDS_ENTRY_NAME,

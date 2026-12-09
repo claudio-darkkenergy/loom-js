@@ -1,35 +1,19 @@
 import type { TemplateTransformPlan } from '../../../types';
-import { scan } from './scanner';
+import { toGetter } from '../value-getters';
+import { scanComponentTags } from './scan-tags';
 
-// Compiles component-element syntax (`<${Component} …/>`) out of a template's
-// chunks, per the accepted grammars in
-// `openspec/changes/archive/2026-08-07-add-template-component-syntax/design.md`
-// (element syntax) and `openspec/changes/add-named-slots/design.md` (slot
-// labels). Returns `null` when the template contains no component tags — the
-// caller must then use the original chunks untouched.
+export { scanComponentTags } from './scan-tags';
 
+/** `scanComponentTags` with each value source turned into its getter. */
 export const compileComponentTags = (
     chunks: ArrayLike<string>
 ): TemplateTransformPlan | null => {
-    const last = chunks.length - 1;
-    let hasSignal = false;
+    const scanned = scanComponentTags(chunks);
 
-    // Fast bail-out (Decision 4): only a chunk ending in `<` or `</`
-    // immediately before an interpolation can open component syntax.
-    for (let chunkIndex = 0; chunkIndex < last; chunkIndex++) {
-        const chunk = chunks[chunkIndex] as string;
-
-        if (chunk.endsWith('<') || chunk.endsWith('</')) {
-            hasSignal = true;
-            break;
+    return (
+        scanned && {
+            chunks: scanned.chunks,
+            getters: scanned.values.map(toGetter)
         }
-    }
-
-    if (!hasSignal) {
-        return null;
-    }
-
-    const root = scan(chunks, last);
-
-    return { chunks: root.statics, getters: root.getters };
+    );
 };

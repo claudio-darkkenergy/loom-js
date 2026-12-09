@@ -13,16 +13,22 @@ import { loomConsole } from './lib/globals/loom-console';
 import { deepDiffObject, isObject } from './lib/helpers';
 import { isWithinHydratingRoot } from './lib/hydrating-roots';
 import { applySlot, compilePlan, createSlots } from './lib/templating';
-import { joinStatics, scanAttrSlots } from './lib/templating/attr-slot-markers';
-// Imported by path — not via the templating barrel — to avoid a barrel cycle
-// (`compile-component-tags` imports `component`, which imports this module).
-import { collapseWhitespace } from './lib/templating/collapse-whitespace';
-import { compileComponentTags } from './lib/templating/compile-component-tags';
-import { isFragmentRegion } from './lib/templating/compile-component-tags/regions';
+import { joinStatics } from './lib/templating/attr-slot-markers';
 import { layoutNodes, recordLayout } from './lib/templating/node-tracking';
+import {
+    inflateTemplate,
+    isPrecompiled
+} from './lib/templating/precompiled-template';
+// Imported by path — not via the templating barrel — to avoid a barrel cycle
+// (the string stages import `component`, which imports this module).
+import { readTemplate } from './lib/templating/read-template';
 import { isFragmentRoot } from './lib/templating/root-form';
-import { scanTableScope } from './lib/templating/table-scope';
-import type { TemplatePlan } from './lib/templating/types';
+import type {
+    PrecompiledTemplate,
+    TemplatePlan,
+    TemplateReading
+} from './lib/templating/types';
+import { toGetter } from './lib/templating/value-getters';
 import type {
     ComponentContext,
     ComponentContextPartial,
@@ -30,12 +36,33 @@ import type {
     TemplateRoot,
     TemplateRootArray,
     TemplateTagValue,
-    TemplateTransformPlan
+    TemplateTransformGetter
 } from './types';
 
-// Component Template Cache Store — keyed by chunks identity (the call site's
-// `TemplateStringsArray` or a transform-synthesized chunks array, both stable
-// for the life of the process). The compile plan is shared across documents.
+// Set by the build tool when it precompiles every template; undefined anywhere
+// else. Selecting the stages through it lets the build drop them.
+declare const __LOOM_PRECOMPILED_TEMPLATES__: boolean | undefined;
+
+const readRuntimeTemplate =
+    typeof __LOOM_PRECOMPILED_TEMPLATES__ !== 'undefined' &&
+    __LOOM_PRECOMPILED_TEMPLATES__
+        ? null
+        : readTemplate;
+
+// A template the build didn't precompile, in a build without the stages.
+const failRuntimeTemplate = (): never => {
+    throw new Error(
+        "[loom] This template was not precompiled, and this build has no runtime template reader. Render it from a component, or set `templates: 'runtime'` in loom.config.ts."
+    );
+};
+
+/** A template as the parser receives it: a call site's chunks, or precompiled. */
+export type TemplateInput =
+    PrecompiledTemplate | TemplateStringsArray | string[];
+
+// Component Template Cache Store — keyed by input identity (call-site chunks,
+// a region's chunks or a precompiled constant, all stable for the process).
+// The compile plan is shared across documents.
 interface TemplateDocumentCacheEntry {
     // Per document, so injected windows render in one process and a server
     // window's fragments release with its document (`WeakMap`). Normalized
@@ -48,12 +75,12 @@ interface TemplateDocumentCacheEntry {
 }
 
 const templateCacheStore = new Map<
-    TemplateStringsArray | string[],
+    TemplateInput,
     {
         documentCache: WeakMap<Document, TemplateDocumentCacheEntry>;
-        plan: TemplateTransformPlan | null;
-        // The final statics, formatting whitespace collapsed.
-        statics: readonly string[];
+        // One per derived slot; `null` when interpolations pass through.
+        getters: TemplateTransformGetter[] | null;
+        reading: TemplateReading;
     }
 >();
 /**
@@ -63,7 +90,9 @@ const templateCacheStore = new Map<
  */
 export const planOf = (ctx: ComponentContextPartial, document: Document) =>
     ctx.chunks
-        ? templateCacheStore.get(ctx.chunks)?.documentCache.get(document)?.plan
+        ? templateCacheStore
+              .get(ctx.chunks as TemplateInput)
+              ?.documentCache.get(document)?.plan
         : undefined;
 
 // Component Instance Context Store
@@ -96,7 +125,7 @@ const hasSlotValueChanged = (
 
 export function htmlParser(
     this: ComponentContextPartial,
-    chunks: TemplateStringsArray,
+    chunks: TemplateInput,
     ...interpolations: TemplateTagValue[]
 ) {
     const ctx = this as ComponentContext;
@@ -104,32 +133,34 @@ export function htmlParser(
 
     // This only runs once per component "definition" (`TaggedTemplate`.)
     if (!cacheEntry) {
-        // Compile any component-element syntax out of the chunks before the
-        // native parser sees them. A `null` plan means no component tags —
-        // the template's own chunks carry on to the whitespace collapse.
-        const plan = compileComponentTags(chunks);
+        // The string stages' output: read back from the build's data, or
+        // read from the chunks now.
+        const reading = isPrecompiled(chunks)
+            ? inflateTemplate(chunks)
+            : readRuntimeTemplate
+              ? readRuntimeTemplate(chunks)
+              : failRuntimeTemplate();
 
         cacheEntry = {
             documentCache: new WeakMap(),
-            plan,
-            statics: collapseWhitespace(plan ? plan.chunks : chunks)
+            getters: reading.values && reading.values.map(toGetter),
+            reading
         };
         templateCacheStore.set(chunks, cacheEntry);
     }
 
-    const { documentCache, plan, statics } = cacheEntry;
+    const { documentCache, getters, reading } = cacheEntry;
+    const { attrSlots, statics, tableContentTokens } = reading;
     const currentDocument = getDocument();
     let documentEntry = documentCache.get(currentDocument);
 
     // This runs once per (definition, document) — each document parses the
-    // template against its own realm.
+    // template against its own realm. Attribute slots parse as valueless
+    // marker attributes.
     if (!documentEntry) {
-        const tableScope = scanTableScope(statics);
-        // Attribute slots parse as valueless marker attributes.
-        const attrSlots = scanAttrSlots(statics);
         let fragment: DocumentFragment;
 
-        if (tableScope.hasTableMarkup) {
+        if (tableContentTokens) {
             // Template-element parsing preserves table-part roots, and
             // table-content tokens become comment markers (safe from foster
             // parenting) that `compilePlan` swaps back for text nodes.
@@ -141,7 +172,7 @@ export function htmlParser(
                 statics,
                 attrSlots,
                 (chunkIndex) =>
-                    tableScope.tableContentTokens.has(chunkIndex)
+                    tableContentTokens.has(chunkIndex)
                         ? `<!--${config.TOKEN}-->`
                         : config.TOKEN
             );
@@ -159,7 +190,7 @@ export function htmlParser(
         // before the plan normalizes the fragment.
         documentEntry = {
             fragment,
-            isFragment: isFragmentRegion(chunks) || isFragmentRoot(fragment),
+            isFragment: reading.fragment || isFragmentRoot(fragment),
             plan: compilePlan(fragment, attrSlots)
         };
         documentCache.set(currentDocument, documentEntry);
@@ -167,8 +198,8 @@ export function htmlParser(
 
     // Apply the cached plan to this render's raw interpolations — the plan is
     // static, the derived values are not. Without a plan, both pass through.
-    const values = plan
-        ? plan.getters.map((get) => get(interpolations))
+    const values = getters
+        ? getters.map((get) => get(interpolations))
         : interpolations;
     const {
         fragment,

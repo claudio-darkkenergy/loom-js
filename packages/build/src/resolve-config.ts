@@ -57,6 +57,12 @@ export const resolveConfig = async (
         );
     }
 
+    if (![undefined, 'precompile', 'runtime'].includes(config.templates)) {
+        throw new Error(
+            `[loom] unknown templates setting ${JSON.stringify(config.templates)} — use "precompile" or "runtime".`
+        );
+    }
+
     const render = validateRenderOptions(config.render);
 
     return {
@@ -68,6 +74,7 @@ export const resolveConfig = async (
         entry: config.entry,
         esbuild: config.esbuild,
         html: config.html ?? {},
+        templates: config.templates ?? 'precompile',
         mode,
         outDir: path.resolve(root, outDir ?? config.outDir ?? DEFAULT_OUT_DIR),
         prerender: config.prerender as PrerenderOptions | undefined,

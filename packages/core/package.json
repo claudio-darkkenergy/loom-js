@@ -24,6 +24,11 @@
             "module": "./dist/devtools.mjs",
             "default": "./dist/devtools.js"
         },
+        "./precompile": {
+            "types": "./dist/precompile.d.ts",
+            "module": "./dist/precompile.mjs",
+            "default": "./dist/precompile.js"
+        },
         "./server": {
             "types": "./dist/server.d.ts",
             "module": "./dist/server.mjs",

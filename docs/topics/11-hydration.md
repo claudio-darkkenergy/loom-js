@@ -215,7 +215,7 @@ Islands pay off when a page is large and mostly static, and its interactive part
 - **Only exported top-level components can be islands.** The build imports an island by its module and export name. `el()` wrappers, `simple()` components and components declared inside functions can't be, so their interactive content lifts.
 - **An instance that renders nothing is never an island.** It has no range to swap. Give it an element if it needs to hydrate, as the search host above does.
 - **Selection only runs in production.** Development builds hydrate as `app`, so test islands against a production build (`loom build`, then `loom serve`).
-- **Every island page loads core's runtime.** On small pages, islands boot JS can match the app entry, as above.
+- **Every island page loads core's runtime.** On small pages, islands boot JS can match the app entry, as above. `loom build` keeps that runtime small by [precompiling templates](/docs/build-tool#templates): a page with one island loads 14.3 KB gzip of core, down from 17.5 KB.
 - **State is trimmed to what islands read.** Resources only the static markup read aren't sent, so code outside the islands can't count on them in the browser.
 - **Props are serialized next to their markup.** Large props, such as a code sample's text, appear twice in the page.
 

@@ -1,16 +1,15 @@
 // Component annotation: top-level component names and, for exports, source
 // keys (`<module>#<export>`) in the prerender build; in the client, names,
 // activity labels and the lazy devtools loader only with devtools on.
-import type { Loader, Plugin, PluginBuild } from 'esbuild';
+import type { PluginBuild } from 'esbuild';
 
 import type { DevtoolsSetting } from './config';
-import { readFile } from 'node:fs/promises';
+import type { SourceStage } from './source-plugin';
 import path from 'node:path';
 
 const DEVTOOLS_PACKAGE = '@loom-js/devtools';
 const CORE_DEVTOOLS = '@loom-js/core/devtools';
 const REGISTER_MODULE = 'loom-devtools:register';
-const SOURCE_FILTER = /\.[cm]?[jt]sx?$/;
 // A column-0 declaration bound to a `component(` / `defineElement(` call,
 // optionally exported, type-annotated or given generic arguments.
 const DECLARATION =
@@ -129,16 +128,6 @@ export const injectActivityLabels = (source: string) => {
         : undefined;
 };
 
-const loaderOf = (filePath: string): Loader => {
-    const extension = path.extname(filePath).slice(1);
-
-    return extension === 'mts' || extension === 'cts'
-        ? 'ts'
-        : extension === 'mjs' || extension === 'cjs'
-          ? 'js'
-          : (extension as Loader);
-};
-
 const modulePathOf = (root: string, filePath: string) =>
     path.relative(root, filePath).split(path.sep).join('/');
 
@@ -151,86 +140,86 @@ const resolves = async (build: PluginBuild, specifier: string, root: string) =>
     ).errors.length;
 
 /**
- * The esbuild plugin behind the `devtools` config key.
+ * The source stage behind the `devtools` config key.
  * @param options The resolved devtools setting for this build.
  */
-export const devtoolsPlugin = ({
+export const devtoolsStage = ({
     active,
     entry,
     explicit,
     root,
     setting,
     sourceKeys = false
-}: DevtoolsPluginOptions): Plugin => ({
-    name: 'loom-devtools',
-    setup(build) {
-        // Annotation needs core's devtools entry; client modules are only
-        // annotated with devtools on.
-        let annotate = false;
-        let wired = false;
-        // The entry as loaded — the config may name it without an extension.
-        let entryPath = entry;
+}: DevtoolsPluginOptions): SourceStage => {
+    // Annotation needs core's devtools entry; client modules are only
+    // annotated with devtools on.
+    let annotate = false;
+    let wired = false;
+    // The entry as loaded — the config may name it without an extension.
+    let entryPath = entry;
 
-        build.onStart(async () => {
-            wired = false;
+    return {
+        name: 'loom-devtools',
+        setup(build) {
+            build.onStart(async () => {
+                wired = false;
 
-            const hasCore = await resolves(build, CORE_DEVTOOLS, root);
+                const hasCore = await resolves(build, CORE_DEVTOOLS, root);
 
-            annotate = hasCore;
+                annotate = hasCore;
 
-            if (!active) {
-                return;
-            }
+                if (!active) {
+                    return;
+                }
 
-            const hasPackage = await resolves(build, DEVTOOLS_PACKAGE, root);
+                const hasPackage = await resolves(
+                    build,
+                    DEVTOOLS_PACKAGE,
+                    root
+                );
 
-            if (explicit && !(hasCore && hasPackage)) {
-                return {
-                    errors: [
-                        {
-                            text: `[loom] \`devtools: ${JSON.stringify(setting)}\` needs ${
-                                hasCore
-                                    ? DEVTOOLS_PACKAGE
-                                    : `${CORE_DEVTOOLS} (upgrade @loom-js/core)`
-                            } — install it, or set \`devtools: false\`.`
-                        }
-                    ]
-                };
-            }
+                if (explicit && !(hasCore && hasPackage)) {
+                    return {
+                        errors: [
+                            {
+                                text: `[loom] \`devtools: ${JSON.stringify(setting)}\` needs ${
+                                    hasCore
+                                        ? DEVTOOLS_PACKAGE
+                                        : `${CORE_DEVTOOLS} (upgrade @loom-js/core)`
+                                } — install it, or set \`devtools: false\`.`
+                            }
+                        ]
+                    };
+                }
 
-            wired = hasCore && hasPackage;
-            entryPath =
-                (
-                    await build.resolve(entry, {
-                        kind: 'entry-point',
-                        resolveDir: root
-                    })
-                ).path || entry;
-        });
+                wired = hasCore && hasPackage;
+                entryPath =
+                    (
+                        await build.resolve(entry, {
+                            kind: 'entry-point',
+                            resolveDir: root
+                        })
+                    ).path || entry;
+            });
 
-        build.onResolve({ filter: /^loom-devtools:register$/ }, () => ({
-            namespace: 'loom-devtools',
-            path: 'register'
-        }));
+            build.onResolve({ filter: /^loom-devtools:register$/ }, () => ({
+                namespace: 'loom-devtools',
+                path: 'register'
+            }));
 
-        build.onLoad({ filter: /.*/, namespace: 'loom-devtools' }, () => ({
-            contents: `import { registerDevtools } from '${CORE_DEVTOOLS}';\nregisterDevtools(() => import('${DEVTOOLS_PACKAGE}'));\n`,
-            loader: 'js',
-            resolveDir: root
-        }));
-
-        build.onLoad({ filter: SOURCE_FILTER }, async ({ path: filePath }) => {
-            if (
-                !annotate ||
-                !(wired || sourceKeys) ||
-                filePath.endsWith('.d.ts')
-            ) {
+            build.onLoad({ filter: /.*/, namespace: 'loom-devtools' }, () => ({
+                contents: `import { registerDevtools } from '${CORE_DEVTOOLS}';\nregisterDevtools(() => import('${DEVTOOLS_PACKAGE}'));\n`,
+                loader: 'js',
+                resolveDir: root
+            }));
+        },
+        transform({ contents: source, loader }, filePath) {
+            if (!annotate || !(wired || sourceKeys)) {
                 return undefined;
             }
 
             // Nothing in the browser reads source keys.
             const isEntry = wired && filePath === entryPath;
-            const source = await readFile(filePath, 'utf8');
             const labeled = wired
                 ? (injectActivityLabels(source) ?? source)
                 : source;
@@ -246,8 +235,8 @@ export const devtoolsPlugin = ({
 
             return {
                 contents: `${isEntry ? `import '${REGISTER_MODULE}';\n` : ''}${named}`,
-                loader: loaderOf(filePath)
+                loader
             };
-        });
-    }
-});
+        }
+    };
+};

@@ -1,10 +1,10 @@
-import type { TemplateTransformGetter } from '../../../types';
+import type { ValueSource } from '../types';
 
 // Transform-internal shapes. `Region` is the unit of accumulation: the static
-// text and per-render getters that make up one stretch of template output.
+// text and value sources that make up one stretch of template output.
 export interface Region {
-    getters: TemplateTransformGetter[];
     statics: string[];
+    values: ValueSource[];
 }
 
 // A component element mid-parse: its attribute region until `/>` or `>`, then
@@ -13,11 +13,11 @@ export interface Region {
 // depth and its named regions; `slotLabel` is the label this element itself
 // carries when it sits at the top level of an enclosing children region.
 // The slot fields are optional so the hot-path frame literal stays small.
-// A `null` prop name marks a spread entry — the getter's value spreads into
+// A `null` prop name marks a spread entry — the source's value spreads into
 // the props object at that position.
 export interface Frame {
     activeSlot?: string | null;
-    props: [string | null, TemplateTransformGetter][];
+    props: [string | null, ValueSource][];
     region: Region | null;
     slotLabel?: string;
     slotRegions?: Map<string, Region>;

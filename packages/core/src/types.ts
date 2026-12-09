@@ -236,7 +236,8 @@ export interface ComponentContext<Props extends object = {}>
     arrayChildren?: Map<number | string, ComponentContextPartial>;
     // Created on first use, like `refs`, `registering` and `teardowns`.
     children?: Map<number | string, ComponentContextPartial>;
-    chunks: TemplateStringsArray;
+    // The template input last rendered: call-site chunks or precompiled data.
+    chunks: object;
     // `TemplateFunction<any>` is a deliberate variance escape: the scope map
     // and fingerprint store *every* component's template function regardless
     // of its `Props`, so a `Props`-invariant key type would reject them all.

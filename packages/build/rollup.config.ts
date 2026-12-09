@@ -17,6 +17,7 @@ export default [
         external: [
             /^node:/,
             /^@loom-js\//,
+            'acorn',
             'esbuild',
             'esbuild-plugin-copy',
             'linkedom'
@@ -43,6 +44,7 @@ export default [
         external: [
             /^node:/,
             /^@loom-js\//,
+            'acorn',
             'esbuild',
             'esbuild-plugin-copy',
             'linkedom'

@@ -1,28 +1,20 @@
 import { component } from '../component';
 import { VOID_TAG } from '../lib/templating/compile-component-tags/grammar';
+import { elTemplate } from '../lib/templating/el-template';
+import type { PrecompiledTemplate } from '../lib/templating/types';
 import type { Component, ComponentContext, TemplateTagValue } from '../types';
 
-// Plain HTML tags as component values — for `is=` polymorphism, third-party
-// render callbacks, and props transformers, wherever element syntax needs an
-// element as a value. Memoization is correctness, not convenience: template
-// contexts cache by chunks-array identity, so each tag must own a single
-// stable chunks array or re-renders would never reuse DOM.
+// Plain HTML tags as component values, wherever element syntax needs an
+// element as a value. Memoized for correctness: templates cache by identity,
+// so each tag owns one stable template or re-renders would never reuse DOM.
 const tagComponents = new Map<string, Component>();
-
 export const el = (tagName: string): Component => {
     const tag = tagName.toLowerCase();
     let tagComponent = tagComponents.get(tag);
 
     if (!tagComponent) {
         const isVoid = VOID_TAG.test(tag);
-        const chunks = [
-            `<${tag} $attrs=`,
-            ' $click=',
-            ' $on=',
-            ' class=',
-            ' id=',
-            ' style='
-        ].concat(isVoid ? [' />'] : ['>', `</${tag}>`]);
+        const template = elTemplate(tag);
 
         tagComponent = component(
             (html, { attrs, children, className, id, on, onClick, style }) => {
@@ -41,10 +33,10 @@ export const el = (tagName: string): Component => {
 
                 return (
                     html as unknown as (
-                        tagChunks: string[],
+                        tagTemplate: PrecompiledTemplate,
                         ...tagValues: TemplateTagValue[]
                     ) => ComponentContext
-                )(chunks, ...values);
+                )(template, ...values);
             },
             { name: `<${tag}>` }
         );

@@ -4,12 +4,15 @@ import { readFileSync, rmSync } from 'fs';
 import del from 'rollup-plugin-delete';
 import dts from 'rollup-plugin-dts';
 
+import { precompileCoreTemplates } from './scripts/precompile-core-templates';
+
 const pkg = JSON.parse(readFileSync('./package.json', 'utf8'));
 
 // Delete old typings to avoid issues
 for (const typings of [
     'dist/devtools.d.ts',
     'dist/index.d.ts',
+    'dist/precompile.d.ts',
     'dist/server.d.ts'
 ]) {
     rmSync(typings, { force: true });
@@ -26,6 +29,8 @@ const jsPlugins = () => [
     typescriptRollupPlugin({
         tsconfig: './tsconfig.json'
     }),
+    // After TypeScript, so it reads JavaScript.
+    precompileCoreTemplates(),
     terser({
         format: { preserve_annotations: true },
         keep_fnames: true
@@ -44,6 +49,7 @@ const rollupConfig = [
         input: {
             devtools: './src/devtools.ts',
             index: './src/index.ts',
+            precompile: './src/precompile.ts',
             server: './src/server.ts'
         },
         plugins: jsPlugins(),
@@ -80,6 +86,11 @@ const rollupConfig = [
     {
         input: './dist/typings/devtools.d.ts',
         output: { file: pkg.exports['./devtools'].types, format: 'es' },
+        plugins: [dts()]
+    },
+    {
+        input: './dist/typings/precompile.d.ts',
+        output: { file: pkg.exports['./precompile'].types, format: 'es' },
         plugins: [dts()]
     },
     {

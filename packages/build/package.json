@@ -46,6 +46,7 @@
     "dependencies": {
         "@loom-js/esbuild-plugin-html-split": "workspace:*",
         "@types/node": "^26.5.1",
+        "acorn": "^8.18.0",
         "esbuild": "^0.28.2",
         "esbuild-plugin-copy": "^2.1.1",
         "linkedom": "^0.18.13"

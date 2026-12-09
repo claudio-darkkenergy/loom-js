@@ -1,37 +1,25 @@
-import type { TemplateTransformGetter } from '../../../types';
+import type { ValueSource } from '../types';
 import type { Frame, Region } from './types';
 
 // Region assembly: every scanner writes template output through these
-// primitives, so the statics/getters bookkeeping lives in exactly one place.
+// primitives, so the statics/values bookkeeping lives in exactly one place.
 
-export const createRegion = (): Region => ({ getters: [], statics: [''] });
-
-// Synthesized children/slot regions always render fragment-rooted, whatever
-// their node count. The flag is keyed by the region's statics — the chunks
-// identity the parser receives.
-const fragmentRegions = new WeakSet<ArrayLike<string>>();
-
-export const markFragmentRegion = (region: Region) => {
-    fragmentRegions.add(region.statics);
-};
-
-export const isFragmentRegion = (chunks: ArrayLike<string>) =>
-    fragmentRegions.has(chunks);
+export const createRegion = (): Region => ({ statics: [''], values: [] });
 
 export const pushText = (region: Region, text: string) => {
     region.statics[region.statics.length - 1] += text;
 };
 
-export const pushSlot = (region: Region, getter: TemplateTransformGetter) => {
-    region.getters.push(getter);
+export const pushSlot = (region: Region, source: ValueSource) => {
+    region.values.push(source);
     region.statics.push('');
 };
 
 export const mergeRegion = (target: Region, source: Region) => {
     pushText(target, source.statics[0] as string);
-    source.getters.forEach((getter, getterIndex) => {
-        pushSlot(target, getter);
-        pushText(target, source.statics[getterIndex + 1] as string);
+    source.values.forEach((value, valueIndex) => {
+        pushSlot(target, value);
+        pushText(target, source.statics[valueIndex + 1] as string);
     });
 };
 

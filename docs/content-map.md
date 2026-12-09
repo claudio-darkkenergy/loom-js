@@ -119,11 +119,11 @@ it sits before `build-tool`.
         - `RouteLink` · `Svg` · `Picture` · `el(tagName)`
 - **Source:** `src/lib/templating/compile-component-tags/*`,
   `src/lib/templating/collapse-whitespace.ts`, `src/lib/templating/table-scope.ts`,
-  `src/elements/*`.
+  `src/lib/templating/value-getters.ts`, `src/lib/templating/el-template.ts`, `src/elements/*`.
 - **Tests:** `tests/unit/compile-component-tags/*`, `tests/unit/elements/*`,
   `tests/unit/collapse-whitespace.spec.ts`, `tests/unit/collapse-whitespace-parity.spec.ts`,
   `tests/unit/table-scope.spec.ts`, `tests/unit/table-templates.spec.ts`,
-  `tests/unit/array-slot-context-persistence.spec.ts`.
+  `tests/unit/array-slot-context-persistence.spec.ts`, `tests/unit/precompiled-templates.spec.ts`.
 
 ### 5a. `fragments`
 
@@ -289,7 +289,7 @@ are directives, stripped by the renderer (`apps/loom/src/app/components/content/
     - Quick start
     - Commands
     - Config
-        - Routes and shells · HTML · Defines, copies, server · The `esbuild` escape hatch
+        - Routes and shells · HTML · Defines, copies, server · Devtools · Templates · The `esbuild` escape hatch
     - Prerendering
         - In dev
     - Render modes
@@ -308,11 +308,14 @@ are directives, stripped by the renderer (`apps/loom/src/app/components/content/
   `src/handler-runtime.ts` (handler, changes and fragment endpoints), `src/holes.ts` (fragment
   URLs, classes, stitch syntax), `src/islands.ts` (hydration selection, island shells, document
   routes), `src/islands-entry.ts`, `src/islands-files.ts`, `src/devtools-plugin.ts` (names and
-  source keys), `src/server-handler.ts`, `src/serve.ts`;
+  source keys), `src/source-plugin.ts`, `src/templates-stage.ts` (precompiled templates),
+  `src/server-handler.ts`, `src/serve.ts`;
   `packages/esbuild-plugin-html-split/src/types.ts`, `src/route-css.ts` (`routeScopeOf`);
-  `packages/core/src/boot-contract.ts`. `apps/loom/loom.config.ts` is the reference consumer.
+  `packages/core/src/boot-contract.ts`, `packages/core/src/precompile.ts`.
+  `apps/loom/loom.config.ts` is the reference consumer.
 - **Tests:** `packages/build/tests/build.test.mjs`, `packages/build/tests/render-modes.test.mjs`,
-  `packages/build/tests/holes.test.mjs`, `packages/build/tests/islands.test.mjs`.
+  `packages/build/tests/holes.test.mjs`, `packages/build/tests/islands.test.mjs`,
+  `packages/build/tests/templates.test.mjs`.
 
 ### 15. `app-structure`
 
@@ -340,17 +343,18 @@ are directives, stripped by the renderer (`apps/loom/src/app/components/content/
 Internals that several topics depend on. A consumer-visible change here is checked against every
 topic named.
 
-| Source                                                              | Topics                                                        |
-| ------------------------------------------------------------------- | ------------------------------------------------------------- |
-| `src/types.ts`                                                      | every topic, by the types listed in its entry                 |
-| `src/index.ts`, `src/server.ts` (export lists)                      | `getting-started`, plus the topic that owns the export        |
-| `src/lib/settlement.ts`                                             | `activities`, `lazy-imports`, `server-rendering`, `hydration` |
-| `src/lib/templating/index.ts`, `src/html-parser.ts`                 | `components`, `element-syntax`, `fragments`                   |
-| `src/lib/templating/compile-plan.ts`, `src/lib/templating/slots.ts` | `components`, `activities`                                    |
+| Source                                                                                                                          | Topics                                                        |
+| ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `src/types.ts`                                                                                                                  | every topic, by the types listed in its entry                 |
+| `src/index.ts`, `src/server.ts` (export lists)                                                                                  | `getting-started`, plus the topic that owns the export        |
+| `src/lib/settlement.ts`                                                                                                         | `activities`, `lazy-imports`, `server-rendering`, `hydration` |
+| `src/lib/templating/index.ts`, `src/html-parser.ts`                                                                             | `components`, `element-syntax`, `fragments`                   |
+| `src/lib/templating/compile-plan.ts`, `src/lib/templating/slots.ts`                                                             | `components`, `activities`                                    |
+| `src/lib/templating/{read-template,precompiled-template,precompile,rewrite-templates,fragment-regions}.ts`, `src/precompile.ts` | `element-syntax`, `build-tool`                                |
 
 ## Export coverage
 
-Every export of `src/index.ts` and `src/server.ts` has a topic above or is excluded here.
+Every export of `src/index.ts`, `src/server.ts` and `src/precompile.ts` has a topic above or is excluded here.
 
 | Export                                                                                              | Topic              |
 | --------------------------------------------------------------------------------------------------- | ------------------ |
@@ -366,6 +370,7 @@ Every export of `src/index.ts` and `src/server.ts` has a topic above or is exclu
 | `renderToString`, `renderToStringSync`, `renderPage`, `visit`                                       | `server-rendering` |
 | `hydrate`, `hydrateIslands`, `settled`                                                              | `hydration`        |
 | `resource`, `primeResources`, `dehydrate`, `serializeState`                                         | `dehydrated-state` |
+| `precompileTemplate` (`@loom-js/core/precompile`)                                                   | `build-tool`       |
 
 **Excluded on record** (reasons carried from the `scrub-core-readme` audit):
 

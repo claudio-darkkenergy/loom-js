@@ -273,11 +273,20 @@ export interface LoomConfig<Bundle extends PrerenderBundle = PrerenderBundle> {
      * only when switched on (`loom.devtools.enable()`).
      */
     devtools?: DevtoolsSetting;
+    /**
+     * `'precompile'` (default): the build reads every component template once
+     * and bundles ship without core's runtime template reader. `'runtime'`:
+     * bundles keep the reader, for templates the build can't trace to a
+     * component's `html`.
+     */
+    templates?: TemplatesSetting;
     /** The escape hatch: edit the final esbuild options. Applied last. */
     esbuild?: (options: BuildOptions, env: ConfigEnv) => BuildOptions;
 }
 
 export type DevtoolsSetting = 'dev' | 'lazy' | false;
+
+export type TemplatesSetting = 'precompile' | 'runtime';
 
 export type LoomConfigExport<Bundle extends PrerenderBundle = PrerenderBundle> =
     | LoomConfig<Bundle>
@@ -307,6 +316,7 @@ export interface ResolvedConfig extends Required<
     devtools: DevtoolsSetting;
     // Whether the config set `devtools` itself.
     devtoolsExplicit: boolean;
+    templates: TemplatesSetting;
     /** The config file and cwd it was resolved from; `loom dev` reloads it per run. */
     configSource?: ConfigSource;
 }
