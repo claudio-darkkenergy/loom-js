@@ -1,8 +1,3 @@
-:root {
-    --header-height: 72px;
-    --side-nav-width: 12.5rem;
-}
-
 .homeHeroGraphic {
     mask-image: radial-gradient(circle at center, black 35%, transparent 70%);
 }

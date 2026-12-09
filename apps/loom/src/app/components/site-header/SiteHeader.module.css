@@ -1,3 +1,9 @@
+/* Layout sizes the docs layout reads; the header renders on every route. */
+:root {
+    --header-height: 72px;
+    --side-nav-width: 12.5rem;
+}
+
 .header {
     .headerCol1 {
         block-size: 2.5rem;
