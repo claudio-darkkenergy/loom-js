@@ -1,5 +1,11 @@
 # @loom-js/core
 
+## 0.26.0
+
+### Minor Changes
+
+- 2635c63: Templates can be precompiled. The new `@loom-js/core/precompile` entry runs core's template string stages (component elements, whitespace collapse, table scope, attribute slots) at build time, and `rewriteTemplates` rewrites a parsed module's component templates to pass the result; components accept it in place of the call-site chunks. Core's own elements (`Picture`, `Svg`, `RouteLink`) ship precompiled. When a build defines `__LOOM_PRECOMPILED_TEMPLATES__` as `true`, core drops those stages from the bundle. Apps built without it read templates at runtime as before.
+
 ## 0.25.0
 
 ### Minor Changes
