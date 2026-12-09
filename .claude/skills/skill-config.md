@@ -211,6 +211,7 @@ App entry files, all under `src/app/`: `bootstrap.ts` is the self-booting client
 
 **Test lane notes**
 
+- Browser lane: core's wtr config sets `browserStartTimeout: 60000`; the 30s default failed CI runs when Chrome started cold.
 - Server lane: `node --test` against the built `dist/` entries (builds first); covers `renderToString` + off-browser import safety with `linkedom` (core devDependency). Chained into `test-ci`. linkedom cannot be served into the wtr browser (CJS deps), hence the separate lane.
 - eslint-plugin lane: builds then runs `node --test tests/*.test.mjs`; eslint `RuleTester` with `describe`/`it` statics pointed at `node:test` (`tests/rule-tester.mjs`), testing the built `dist/` (same precedent as core's server lane). Also `type-check` (`tsc --noEmit`).
 
