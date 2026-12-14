@@ -1,5 +1,11 @@
 # @loom-js/esbuild-plugin-html-split
 
+## 0.1.2
+
+### Patch Changes
+
+- 2603777: Synthetic CSS entries get a unique name per build, so two builds running in the same working directory no longer delete each other's files.
+
 ## 0.1.1
 
 ### Patch Changes
