@@ -1,12 +1,15 @@
 // What an island page loads, read from the built output: the islands entry's
 // registry (source key → chunk) and each file's static-import closure, with
 // gzip sizes for the report.
+import { routeScopeOf } from '@loom-js/esbuild-plugin-html-split';
+
 import { ISLANDS_ENTRY_NAME } from './islands';
 import { access, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 
 const STATIC_IMPORT = /(?:from|import)\s*"(\.{1,2}\/[^"]+\.js)"/g;
+const DYNAMIC_IMPORT = /import\(\s*"(\.{1,2}\/[^"]+\.js)"\s*\)/g;
 // `"<key>": () => import("./chunk.js")…`, possibly inside the helper call
 // esbuild's `keepNames` wraps functions in.
 const REGISTRY_ENTRY =
@@ -27,6 +30,11 @@ export interface IslandsFiles {
     chunksOf(source: string): string[];
     /** The app entry and its static closure. */
     app: string[];
+    /**
+     * What an app page of a route section loads: `app` plus the section's
+     * page chunks and their closures, or `undefined` when no chunk matches.
+     */
+    appRouteOf(shellRoute: string): string[] | undefined;
 }
 
 /**
@@ -89,8 +97,38 @@ export const readIslandsFiles = async (
         );
     }
 
+    // Each page chunk the app imports lazily, with its static closure. Page
+    // chunks are named after their route scope (html-split's convention).
+    const pageChunks = new Map<string, Set<string>>();
+
+    for (const file of app) {
+        for (const [, specifier] of (await read(file)).matchAll(
+            DYNAMIC_IMPORT
+        )) {
+            const chunk = resolveFrom(file, specifier!);
+
+            pageChunks.set(chunk, await closure(chunk));
+        }
+    }
+
+    const appRouteOf = (shellRoute: string) => {
+        const prefix = `${routeScopeOf(shellRoute).slice(1)}-`;
+        const files = new Set(app);
+        let matched = false;
+
+        pageChunks.forEach((chunkFiles, chunk) => {
+            if (path.posix.basename(chunk).startsWith(prefix)) {
+                matched = true;
+                chunkFiles.forEach((file) => files.add(file));
+            }
+        });
+
+        return matched ? Array.from(files) : undefined;
+    };
+
     return {
         app: Array.from(app),
+        appRouteOf,
         boot: Array.from(boot),
         chunksOf: (source) => registry.get(source) ?? [],
         gzipSize: (files) =>

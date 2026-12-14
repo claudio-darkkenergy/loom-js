@@ -47,7 +47,8 @@ export const build = async (config: ResolvedConfig) => {
                                   path.resolve(
                                       config.root,
                                       config.render.hydrate.setup
-                                  )
+                                  ),
+                              config.render.hydrate.navigation === 'upgrade'
                           )
                       )
                 : undefined

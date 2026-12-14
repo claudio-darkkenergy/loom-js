@@ -26,7 +26,7 @@ The re-measure also showed that the build report understates the saving. It comp
     - a new `render.hydrate.navigation: 'upgrade' | 'document'` option controls this, with `'upgrade'` as the default.
 - **Report.** Each route's report line compares its boot JS with what an app-hydrated page of that route loads: the app entry plus the route's page chunk, not the entry alone.
 - **Docs app:**
-    - re-measure with upgrade and switch to `auto` hydration if islands still win;
+    - re-measure with upgrade and switch to `auto` hydration if islands still win (they didn't: it stays on `app`, see design D9);
     - check why the 24 docs routes, which stay `app`, gain 1.4 KB in an islands build;
     - fix the `loom.config.ts` comment;
     - update the hydration topic: Limitations, "When islands pay off" with corrected numbers, and how upgrade works.
@@ -41,7 +41,7 @@ None.
 
 - `island-hydration`: "Island pages navigate by document" becomes upgrade-on-navigation when `upgrade` is passed, with document navigation as the fallback and the default without it.
 - `island-delivery`: the hydrate config gains `navigation`. Island shells expose the app entry, and the islands entry passes upgrade. The report compares against the route's real app boot JS.
-- `app-island-hydration`: the docs app's measured choice is re-made with upgrade. It switches to `auto` when islands win, with the measurements recorded.
+- `app-island-hydration`: the docs app's measured choice is re-made with upgrade, counting every script and the navigation cost. It stays on `app`, with the measurements recorded.
 
 ## Impact
 

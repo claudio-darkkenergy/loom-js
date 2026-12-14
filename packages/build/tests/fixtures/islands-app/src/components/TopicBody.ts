@@ -15,6 +15,7 @@ export const TopicBody = component((html, { onCreated, own }) => {
     return html`
         <article class=${styles.body}>
             ${topic.effect(({ value }) => value)}
+            <a class="to-app" href="/app">app</a>
         </article>
     `;
 });

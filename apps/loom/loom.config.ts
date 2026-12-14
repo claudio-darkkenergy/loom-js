@@ -121,8 +121,9 @@ export default defineConfig<LoomPrerenderBundle>({
             ].join('\n'),
         title: sectionTitle
     },
-    // Islands measured no byte saving here: every island needs the core
-    // chunk, so boot JS matched the app entry. The app keeps SPA navigation.
+    // Islands cut boot JS on `/` and `/benchmarks`, but docs topics load more
+    // (the island runtime sits in the shared core chunk) and the first click
+    // from `/` upgrades slower than a document load. The app keeps SPA routing.
     render: { hydrate: { mode: 'app' } },
     prerender: {
         artifacts: async ({ bundle, outDir }) => {

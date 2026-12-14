@@ -17,6 +17,10 @@ import {
 } from './lib/globals/diagnostic-format';
 import { loomConsole } from './lib/globals/loom-console';
 import { addHydratingRoot, removeHydratingRoot } from './lib/hydrating-roots';
+import {
+    installIslandUpgrade,
+    type IslandUpgradeOptions
+} from './lib/island-upgrade';
 import { mountBetween } from './lib/mount';
 import {
     boundedWait,
@@ -45,7 +49,14 @@ export interface HydrateIslandsProps {
     maxWait?: number;
     /** Replays interactions on an island after its swap, like `hydrate`'s option. */
     replayEvents?: true | string[];
+    /**
+     * Upgrades the page to the app on its first in-app navigation, instead
+     * of loading a document. `maxWait` defaults to this call's `maxWait`.
+     */
+    upgrade?: IslandUpgradeOptions;
 }
+
+export type { IslandUpgradeOptions };
 
 interface ServedIsland {
     children: Map<number, { end: Comment; start: Comment }>;
@@ -158,8 +169,19 @@ const warn = (island: ServedIsland, event: string, detail: string) =>
  * not rendered again. The router switches to document navigation, since an
  * island page has no client route table.
  *
+ * With `upgrade`, the first navigation to a same-origin path outside
+ * `upgrade.documentRoutes` loads the app instead: the page pushes the target
+ * and imports `upgrade.entry`, whose `hydrate` renders the target and swaps
+ * it in. Plain links in the root upgrade too, and hovering or focusing one
+ * preloads the entry. If the import fails or the app hasn't mounted within
+ * `maxWait`, the target loads as a document.
+ *
  * ```ts
- * hydrateIslands({ registry, root: document.getElementById(APP_ROOT_ID) });
+ * hydrateIslands({
+ *     registry,
+ *     root: document.getElementById(APP_ROOT_ID),
+ *     upgrade: { entry: '/static/js/app.js', documentRoutes: ['/account/*'] }
+ * });
  * ```
  *
  * `loom build` generates the islands entry that calls this.
@@ -169,13 +191,17 @@ export const hydrateIslands = async ({
     maxWait = 4000,
     registry,
     replayEvents,
-    root = getDocument().body
+    root = getDocument().body,
+    upgrade
 }: HydrateIslandsProps): Promise<void> => {
     bootstrap();
     configApp(globalConfig);
-    enterDocumentMode();
 
     const appRoot = resolveAppRoot(root);
+
+    upgrade
+        ? installIslandUpgrade(appRoot, { maxWait, ...upgrade })
+        : enterDocumentMode();
 
     hasHoles(appRoot) && (await stitchHoles(appRoot, maxWait));
 

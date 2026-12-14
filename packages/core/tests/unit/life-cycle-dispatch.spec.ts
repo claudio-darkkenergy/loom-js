@@ -3,6 +3,7 @@ import sinon from 'sinon';
 
 import { component } from '../../src';
 import { activity } from '../../src/activity';
+import { _lifeCycles } from '../../src/lib/context/life-cycles';
 import { renderToString } from '../../src/server';
 import { runSetup } from '../support/run-setup';
 import { createServerWindow } from '../support/server-window';
@@ -98,5 +99,24 @@ describe('life-cycle dispatch', () => {
 
         expect(markup).to.contain('<main>page</main>');
         expect(events).to.deep.equal(['created', 'beforeRender', 'rendered']);
+    });
+
+    it('should observe a root once however often it is observed', () => {
+        const root = document.createElement('div');
+        const observe = sinon.spy(MutationObserver.prototype, 'observe');
+
+        document.body.append(root);
+
+        try {
+            _lifeCycles.observe(root);
+            _lifeCycles.observe(root);
+
+            expect(
+                observe.getCalls().filter((call) => call.args[0] === root)
+            ).to.have.length(1);
+        } finally {
+            observe.restore();
+            root.remove();
+        }
     });
 });

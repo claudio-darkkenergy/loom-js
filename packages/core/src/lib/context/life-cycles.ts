@@ -17,6 +17,10 @@ import { getContextRootAnchor, getShareableContext } from './helpers';
 // Holds reference to the life-cycle handlers for each component node.
 const lifeCycleNodes = new Map<Node, ComponentContextPartial>();
 
+// Roots already under a `MutationObserver`. An island page that upgrades to
+// the app observes the same root from both boots.
+const observedRoots = new WeakSet<Element>();
+
 const lifeCycleEvents: LifeCycleEvent[] = [
     'beforeRender',
     'created',
@@ -63,15 +67,20 @@ export const _lifeCycles = {
      */
     observe(observableNode: Element) {
         const canDebugMutations = canDebug('mutations');
-        const observer = new (getWindow().MutationObserver)(domChanged);
 
         canDebugMutations &&
             loomConsole.groupCollapsed(
                 ...formatDiagnostic({ event: 'mounting', scope: 'mutations' })
             );
 
-        // Observe future DOM updates.
-        observer.observe(observableNode, { childList: true, subtree: true });
+        // Observe future DOM updates, once per root.
+        if (!observedRoots.has(observableNode)) {
+            observedRoots.add(observableNode);
+            new (getWindow().MutationObserver)(domChanged).observe(
+                observableNode,
+                { childList: true, subtree: true }
+            );
+        }
         // Execute all the `onMounted` handlers since all the nodes are now in the DOM.
         lifeCycleNodes.forEach((ctx, node) => {
             const root = getContextRootAnchor(ctx);

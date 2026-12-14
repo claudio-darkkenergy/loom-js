@@ -1,7 +1,8 @@
+import { notifyAppMounted } from './lib/app-mounted';
 import { bootstrap, configApp, resolveAppRoot } from './lib/bootstrap';
 import { _lifeCycles } from './lib/context/life-cycles';
 import { registerAppRoot } from './lib/devtools/tree';
-import { getDocument } from './lib/dom';
+import { getDocument, getWindow } from './lib/dom';
 import { captureReplayEvents } from './lib/event-replay';
 import {
     describePending,
@@ -62,6 +63,7 @@ export const hydrate = async ({
     if (!appRoot.firstElementChild) {
         mount(appRoot, appCtx);
         _lifeCycles.observe(appRoot);
+        notifyAppMounted(getWindow());
 
         if (typeof onAppMounted === 'function') {
             onAppMounted(appRoot);
@@ -113,6 +115,7 @@ export const hydrate = async ({
     // Observe DOM changes for some component life-cycle events — the sweep
     // also fires `onMounted` for the now-attached tree.
     _lifeCycles.observe(appRoot);
+    notifyAppMounted(getWindow());
 
     // Recorded interactions land after the lifecycle sweep — handlers see a
     // mounted, observed tree — and before the app-mounted callback.

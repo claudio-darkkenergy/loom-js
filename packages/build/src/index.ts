@@ -48,6 +48,7 @@ export {
     DOCUMENT_ROUTES_GLOBAL,
     ISLANDS_ENTRY_NAME,
     ISLANDS_ENTRY_PATH,
+    pruneAppScripts,
     selectHydration,
     toIslandShell
 } from './islands';

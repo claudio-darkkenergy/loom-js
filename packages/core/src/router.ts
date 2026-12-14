@@ -1,5 +1,9 @@
 import { activity } from './activity';
-import { isDocumentMode } from './lib/document-mode';
+import {
+    documentNavigatorOf,
+    isDocumentMode,
+    matchesDocumentRoute
+} from './lib/document-mode';
 // Location reads resolve through `getLocation`/`getLocationOf`, never
 // `win.location` directly — the server's `url` option registers a seam
 // override when the window's own `location` cannot be replaced (jsdom's is
@@ -14,6 +18,12 @@ import {
 import { whenHydrationIdle } from './lib/hydrating-roots';
 import { recordRead } from './lib/render-dependencies';
 import { loadRouteAssets } from './lib/route-assets';
+import {
+    captureScroll,
+    savedScrollOf,
+    scrollToFragment,
+    scrollToTop
+} from './lib/scroll';
 import { boundedWait } from './lib/settlement';
 import { markBrowserStatic } from './lib/static-activities';
 import { settled } from './settled';
@@ -40,44 +50,6 @@ export type RouteAssets = Record<string, string[]>;
 // exist), or the instant top scroll of a fragmentless route change.
 type PendingScroll = { fragment: string } | { restore: number } | { top: true };
 
-// The router's slot inside `history.state` for the entry's captured scroll
-// offset. Namespaced so consumer state objects pass through untouched.
-const SCROLL_STATE_KEY = '__loomScrollY';
-
-// Reads the entry's captured offset — only positive captures are stored, so
-// any read >0 is a real position.
-const savedScrollOf = (win: DomWindow): number | undefined => {
-    const state = win.history?.state as
-        Record<string, unknown> | null | undefined;
-    const saved = state?.[SCROLL_STATE_KEY];
-
-    return typeof saved === 'number' && saved > 0 ? saved : undefined;
-};
-
-/**
- * Captures the current offset onto the current history entry. Top (0) is
- * never stored — it is the no-state default, and storing it would turn
- * scroll-free traversals into no-op-but-observable restore scrolls — and a
- * previously captured offset is cleared once the entry rests at the top
- * again, so a stale depth can never restore.
- */
-const captureScroll = (win: DomWindow) => {
-    if (typeof win.history?.replaceState !== 'function') {
-        return;
-    }
-
-    const scrollY = typeof win.scrollY === 'number' ? win.scrollY : 0;
-    const state = (win.history.state ?? {}) as Record<string, unknown>;
-
-    if (scrollY > 0) {
-        win.history.replaceState({ ...state, [SCROLL_STATE_KEY]: scrollY }, '');
-    } else if (SCROLL_STATE_KEY in state) {
-        const { [SCROLL_STATE_KEY]: _stale, ...rest } = state;
-
-        win.history.replaceState(rest, '');
-    }
-};
-
 // Bound on the settlement wait before a deferred scroll fires anyway —
 // mirrors `hydrate`'s default `maxWait` so an unsettled page can't hold the
 // scroll hostage.
@@ -101,17 +73,6 @@ const routeTable: {
 // Builds the route value. It is a class instance rather than a plain object
 // because the activity store copies plain objects, and a copy would run the
 // `searchParams` getter and keep its result.
-// An exact path, or a prefix ending in `/*` covering itself and below.
-const matchesDocumentRoute = (path: string, patterns: string[] = []) =>
-    patterns.some((pattern) => {
-        if (!pattern.endsWith('/*')) {
-            return pattern === path;
-        }
-
-        const prefix = pattern.slice(0, -2);
-
-        return !prefix || path === prefix || path.startsWith(`${prefix}/`);
-    });
 
 class RouteSnapshot implements RouteValue {
     matchedRoute?: string;
@@ -343,7 +304,9 @@ class Router {
 
             if (!isLink) {
                 event?.preventDefault();
-                getLocationOf(win).assign(href);
+                // An island page's navigator may take it as an app upgrade.
+                documentNavigatorOf(win)?.(target.href) ||
+                    getLocationOf(win).assign(href);
             }
 
             return;
@@ -604,31 +567,6 @@ const extractParams = (routePath: string, segmentValues: string[]) => {
     }
 
     return params;
-};
-
-// Scrolls to the anchor target named by a URL fragment — the native anchor
-// jump that `route()`'s `preventDefault` suppresses. A missing target is a
-// silent no-op, and the runtime guards keep provider DOMs without CSSOM view
-// APIs (server renders) inert.
-const scrollToFragment = (win: DomWindow, fragment: string) => {
-    if (!fragment) {
-        // A bare `#` — native behavior scrolls to the top.
-        typeof win.scrollTo === 'function' && win.scrollTo(0, 0);
-        return;
-    }
-
-    const target = win.document.getElementById(decodeURIComponent(fragment));
-
-    typeof target?.scrollIntoView === 'function' && target.scrollIntoView();
-};
-
-// The instant top scroll of a fragmentless route change — explicit non-smooth
-// behavior so page-to-page motion mimics a fresh document load regardless of
-// the page's `scroll-behavior` CSS (which keeps animating anchor jumps only).
-// The runtime guard keeps provider DOMs without CSSOM view APIs inert.
-const scrollToTop = (win: DomWindow) => {
-    typeof win.scrollTo === 'function' &&
-        win.scrollTo({ behavior: 'instant', left: 0, top: 0 });
 };
 
 /**

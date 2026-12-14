@@ -179,7 +179,7 @@ it sits before `build-tool`.
     - Hash and anchor navigation
     - Layer 1 on its own
     - Example
-- **Source:** `src/router.ts`, `src/lib/route-assets.ts`, `src/elements/route-link.ts`,
+- **Source:** `src/router.ts`, `src/lib/route-assets.ts`, `src/lib/scroll.ts`, `src/elements/route-link.ts`,
   `src/types.ts` (`RouteValue`, `OnRouteOptions`, `SyntheticRouteEvent`).
 - **Tests:** `tests/unit/route-activation.spec.ts`, `tests/unit/route-guard.spec.ts`,
   `tests/unit/route-search-params.spec.ts`, `tests/unit/route-search-params-unmatched.spec.ts`,
@@ -216,15 +216,17 @@ it sits before `build-tool`.
   When islands pay off · Limitations · `hydrateIslands`) · Semantics worth knowing. The walkthrough's
   code and numbers come from the docs app (`apps/loom/src/app/pages/layout.ts`,
   `components/site-header`, `components/navigation/route-button`, `pages/benchmarks/index.ts`;
-  measurements in `openspec/changes/archive/*-docs-app-islands/notes.md`).
+  measurements in `openspec/changes/archive/*-docs-app-islands/notes.md` and
+  `openspec/changes/archive/*-upgrade-on-navigation/notes.md`).
 - **Source:** `src/hydrate.ts`, `src/hydrate-islands.ts`, `src/settled.ts`, `src/lib/settlement.ts`,
   `src/lib/event-replay.ts`, `src/lib/hydrating-roots.ts`, `src/lib/render-islands.ts`,
   `src/lib/context-tree.ts`, `src/lib/static-activities.ts`, `src/lib/document-mode.ts`,
+  `src/lib/island-upgrade.ts`, `src/lib/app-mounted.ts`, `src/lib/scroll.ts`,
   `src/types.ts` (`AppHydrateProps`, `ComponentOptions.island`).
 - **Tests:** `tests/unit/hydrate.spec.ts`, `tests/unit/hydrate-e2e.spec.ts`,
   `tests/unit/hydrate-event-replay.spec.ts`, `tests/unit/settled.spec.ts`,
   `tests/unit/island-signals.spec.ts`, `tests/unit/island-boundaries.spec.ts`,
-  `tests/unit/hydrate-islands.spec.ts`.
+  `tests/unit/hydrate-islands.spec.ts`, `tests/unit/island-upgrade.spec.ts`.
 
 ### 12. `dehydrated-state`
 

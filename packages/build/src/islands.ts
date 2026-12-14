@@ -13,6 +13,9 @@ export const ISLANDS_ENTRY_PATH = `/${ISLANDS_ENTRY_NAME}.js`;
 /** The shell global listing the routes the router loads as documents. */
 export const DOCUMENT_ROUTES_GLOBAL = '__DOCUMENT_ROUTES__';
 
+/** The shell global naming the app entry an island page upgrades to. */
+export const APP_ENTRY_GLOBAL = '__APP_ENTRY__';
+
 /** One route's hydration selection. */
 export interface HydrationSelection {
     mode: HydrationMode;
@@ -101,19 +104,30 @@ export const toIslandShell = (shellHtml: string, hasIslands: boolean) => {
         : stripped;
 };
 
-const DOCUMENT_ROUTES_SCRIPT = new RegExp(
-    `^[ \\t]*<script>window\\.${DOCUMENT_ROUTES_GLOBAL} = .*?</script>\\r?\\n?`,
-    'm'
-);
+const globalScript = (name: string) =>
+    new RegExp(`^[ \\t]*<script>window\\.${name} = .*?</script>\\r?\\n?`, 'm');
 
-/** Writes (or rewrites) a shell's document-routes global. */
-export const withDocumentRoutes = (shellHtml: string, routes: string[]) =>
+const globalTag = (name: string, value: unknown) =>
+    `    <script>window.${name} = ${JSON.stringify(value).replace(/</g, '\\u003c')}</script>\n`;
+
+/**
+ * Writes (or rewrites) a shell's document-routes global, and the app entry
+ * global when island pages upgrade to the app.
+ */
+export const withDocumentRoutes = (
+    shellHtml: string,
+    routes: string[],
+    appEntry?: string
+) =>
     shellHtml
-        .replace(DOCUMENT_ROUTES_SCRIPT, '')
+        .replace(globalScript(DOCUMENT_ROUTES_GLOBAL), '')
+        .replace(globalScript(APP_ENTRY_GLOBAL), '')
         .replace(
             '</head>',
             () =>
-                `    <script>window.${DOCUMENT_ROUTES_GLOBAL} = ${JSON.stringify(routes).replace(/</g, '\\u003c')}</script>\n</head>`
+                globalTag(DOCUMENT_ROUTES_GLOBAL, routes) +
+                (appEntry ? globalTag(APP_ENTRY_GLOBAL, appEntry) : '') +
+                '</head>'
         );
 
 /**

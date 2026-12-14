@@ -198,19 +198,25 @@ export const BenchResultsView = component((html, { onCreated, own }) => {
 With those changes, the build found islands:
 
 ```text
-/ → static (reads no visit input or resources) hydrate: islands (SiteHeader-0, DocsSearchHost-0, RouteButton-0) (3 island(s), static root), boot JS 36.6 KB vs app 37.1 KB
+/ → static (reads no visit input or resources) hydrate: islands (SiteHeader-0, DocsSearchHost-0, RouteButton-0) (3 island(s), static root), boot JS 34.9 KB vs app 41.9 KB
 ```
 
 ### When islands pay off
 
-The same report line shows why this site still hydrates as `app`. Boot JS went from 37.1 KB to 36.6 KB: every island page loads core's runtime (23.4 KB of it here), and the header island needs Pink's button and nav, which is most of what the app entry loads anyway. Main-thread script time did drop, from 44 ms to 11 ms on the home page with the CPU throttled 4×. On a docs topic, the most islands could save is the page's 55 ms of script, out of 361 ms of main-thread work that is mostly layout and paint. Getting there would mean restructuring how topics load their content, and giving up client-side navigation between topics. So the site sets `render: { hydrate: { mode: 'app' } }` and keeps the islands-ready shell for later.
+The same report line shows what islands save on the home page: 34.9 KB of boot JS against 41.9 KB for the app entry plus the home page's chunk, counting every script the page loads. Main-thread script time drops from 36 ms to 12 ms with the CPU throttled 4×, and `/benchmarks` shows the same pattern. This site still hydrates as `app`, for two reasons:
+
+- **Docs topics get heavier.** They stay `app` either way, but in an islands build they load 56.9 KB instead of 54.8 KB, because the island runtime ends up in the core chunk every page shares.
+- **The first click is slower.** Clicking "Get started" on the home page reaches the topic in 1251 ms after an upgrade, against 1030 ms as an SPA navigation. Both mostly wait on the topic's data; the upgrade adds the app's code loading after the click. A document load of the same topic shows its prerendered content in about 209 ms.
+
+So the site sets `render: { hydrate: { mode: 'app' } }` and keeps the islands-ready shell for later.
 
 Islands pay off when a page is large and mostly static, and its interactive parts are small next to the whole app: a few widgets on a long article, a marketing page with a signup form. They save little when every island needs most of the runtime anyway, or when the page's cost is layout and paint rather than script. Build both ways and compare the report's boot JS line before you decide.
 
 ### Limitations
 
 - **Islands are found at build time.** Only what the probe render sees gets an importer. An island that first appears on a request-rendered page keeps its served markup and logs a warning. Render it in a probed route, or give it `island: true`, so the build knows it.
-- **Navigation from an island page is a document load.** An island page has no route table. Links still work, as ordinary page loads. Cached pages load fast, and prefetching (for example with speculation rules) makes them faster.
+- **The first navigation from an island page loads the app.** A plain same-origin link click, or a `route()` call, pushes the target URL and imports the app entry, which renders the target and swaps it in. The app's code loads after the click (hovering or focusing a link preloads it), so this first navigation can be slower than a document load of a prerendered page. If the app doesn't mount within `maxWait`, the target loads as a document.
+- **Document routes still load documents.** A link to another island route, or to a `server` route, is an ordinary page load, from an island page or an app page. Set `render.hydrate.navigation: 'document'` to make every navigation from an island page a document load.
 - **Props must be plain JSON.** A function, an activity, a named-slot value or interactive `children` lifts the boundary to the parent. When lifting reaches the root, the page hydrates whole. Bind handlers inside the island, and keep shared state in a module the islands import rather than in props.
 - **Only exported top-level components can be islands.** The build imports an island by its module and export name. `el()` wrappers, `simple()` components and components declared inside functions can't be, so their interactive content lifts.
 - **An instance that renders nothing is never an island.** It has no range to swap. Give it an element if it needs to hydrate, as the search host above does.
@@ -221,15 +227,16 @@ Islands pay off when a page is large and mostly static, and its interactive part
 
 ### hydrateIslands
 
-`hydrateIslands({ registry, root, globalConfig, maxWait, replayEvents })` - The boot for island pages. The build generates the entry that calls it, so apps rarely call it themselves.
+`hydrateIslands({ registry, root, globalConfig, maxWait, replayEvents, upgrade })` - The boot for island pages. The build generates the entry that calls it, so apps rarely call it themselves.
 
 - `registry` - Importers by source key (`src/components/ThemeToggle.ts#ThemeToggle`), each resolving the component.
 - `root`, `globalConfig`, `maxWait` - As for `hydrate`. `maxWait` bounds each island's settle wait and the hole fetches.
 - `replayEvents` - As for `hydrate`, per island: an early click replays on the island it targeted once that island swaps. Interactions outside every island are dropped.
+- `upgrade` - `{ entry, documentRoutes?, maxWait? }`. Navigations from the page upgrade to the app: `entry` is the app entry's URL, `documentRoutes` the paths that always load as documents (the same pattern rules as `createRoutes`), and `maxWait` bounds the import plus the app's mount (4s by default). `loom build` passes it for you.
 
 It stitches [holes](/docs/server-rendering#holes) first, so an island inside a hole hydrates from the visitor's fragment. Then, for each island, it imports the component, calls it with the served props, renders it off-DOM and swaps it into its range when it settles. Islands swap independently: one waiting on a lazy import doesn't hold the others. An island whose importer is missing or fails keeps its served markup, with a console warning naming it.
 
-An island page has no route table, so `route()` navigates with a full document load from there. Links between island pages are ordinary page loads, which are fast for cached pages.
+Without `upgrade`, an island page has no route table, so links and `route()` navigate with a full document load. With it, the first plain link click or `route()` call to a path that isn't a document route captures the scroll position, pushes the target URL and imports `entry`. The app's `hydrate` renders the target off-DOM and swaps it in; from then on the app's router handles navigation, and back returns to the island page's URL client-side with its scroll offset. Modified clicks, `target` links and downloads keep their browser behavior. If the import fails or the app doesn't mount within `maxWait`, the target loads as a document.
 
 ## Semantics worth knowing
 

@@ -2,7 +2,7 @@ import { build as esbuildBuild } from 'esbuild';
 import type { BuildOptions, Metafile } from 'esbuild';
 
 import { getResourcePath } from './helpers';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -144,8 +144,11 @@ const writeSyntheticEntry = async (
     cssInputs: string[]
 ) => {
     // Beside the working directory, so the metafile-relative `@import`s
-    // resolve from it.
-    const syntheticPath = path.join(cwd, `.html-split-${name}.css`);
+    // resolve from it. Unique per build: concurrent builds share the directory.
+    const syntheticPath = path.join(
+        cwd,
+        `.html-split-${name}-${randomUUID().slice(0, 8)}.css`
+    );
 
     await writeFile(
         syntheticPath,

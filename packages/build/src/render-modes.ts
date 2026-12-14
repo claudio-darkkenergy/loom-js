@@ -55,6 +55,14 @@ export const validateRenderOptions = (
         );
     }
 
+    const navigation = hydrate.navigation ?? 'upgrade';
+
+    if (navigation !== 'upgrade' && navigation !== 'document') {
+        throw new Error(
+            `[loom] unknown render.hydrate.navigation ${JSON.stringify(navigation)} — use "upgrade" or "document".`
+        );
+    }
+
     for (const [pattern, routeMode] of Object.entries(hydrate.routes ?? {})) {
         if (routeMode !== 'app' && routeMode !== 'islands') {
             throw new Error(
@@ -92,6 +100,7 @@ export const validateRenderOptions = (
     return {
         hydrate: {
             mode: hydrateMode,
+            navigation,
             routes: hydrate.routes ?? {},
             setup: hydrate.setup
         },

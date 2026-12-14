@@ -213,6 +213,8 @@ App entry files, all under `src/app/`: `bootstrap.ts` is the self-booting client
 
 - Browser lane: core's wtr config sets `browserStartTimeout: 60000`; the 30s default failed CI runs when Chrome started cold.
 - Server lane: `node --test` against the built `dist/` entries (builds first); covers `renderToString` + off-browser import safety with `linkedom` (core devDependency). Chained into `test-ci`. linkedom cannot be served into the wtr browser (CJS deps), hence the separate lane.
+- Build browser lane: `packages/build/tests/islands.test.mjs` serves a fixture build with `loom serve` and drives it with puppeteer (a `@loom-js/build` devDependency for tests only) to check the island-page upgrade end to end; it runs inside build's `node --test` suite.
+- Location stubs (`setLocationOverride`) need enumerable getters, because the router spreads the location object. A spec that can trigger a document-load fallback stubs location in `beforeEach` and restores it only in `after`, so a late fallback never navigates the test runner.
 - eslint-plugin lane: builds then runs `node --test tests/*.test.mjs`; eslint `RuleTester` with `describe`/`it` statics pointed at `node:test` (`tests/rule-tester.mjs`), testing the built `dist/` (same precedent as core's server lane). Also `type-check` (`tsc --noEmit`).
 
 ---

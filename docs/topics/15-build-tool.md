@@ -409,7 +409,8 @@ export default defineConfig({
         hydrate: {
             mode: 'auto', // default; 'app' turns islands off, 'islands' requires them
             routes: { '/dashboard/*': 'app' }, // same pattern rules as render.routes
-            setup: './src/boot-effects.ts' // imported before any island hydrates
+            setup: './src/boot-effects.ts', // imported before any island hydrates
+            navigation: 'upgrade' // default; 'document' keeps island pages on document loads
         }
     }
 });
@@ -421,7 +422,9 @@ When the probe finds island routes, the build rebuilds the client with one islan
 
 An island route's shell scripts the islands entry instead of the app entry, links the same stylesheets, and its state script carries only the resources its islands read. Every shell also lists the build's document routes (every island route, and every `server` route and pattern) in `window.__DOCUMENT_ROUTES__`. Pass that to `createRoutes({ documentRoutes })`, so an SPA page loads those as documents instead of client-rendering a page the build hydrates as islands.
 
-The report gives each route's hydration mode, its islands, and the JS it loads at boot next to the app entry's:
+With `navigation: 'upgrade'` (the default), island shells also carry the app entry's URL in `window.__APP_ENTRY__`, and the islands entry passes it to [`hydrateIslands`](/docs/hydration#hydrateislands) as `upgrade`, so the first in-app navigation from an island page loads the app instead of a document. `navigation: 'document'` leaves it out.
+
+The report gives each route's hydration mode, its islands, and the JS it loads at boot next to what an app-hydrated page of that route loads: the app entry plus the route's page chunk.
 
 ```
 > /docs/a → static (no change sources) hydrate: islands (SearchTrigger-0, ThemeToggle-0) (2 island(s), static root), boot JS 8.1 KB vs app 24.5 KB

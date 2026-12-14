@@ -9,6 +9,7 @@ import {
     lazyImport,
     setDebug
 } from '../../src';
+import { nextAppMount } from '../../src/lib/app-mounted';
 import type { Component } from '../../src/types';
 
 const macrotasks = async (count: number) => {
@@ -372,6 +373,47 @@ describe('hydrate', () => {
         expect(root.querySelector('.content')?.textContent).to.equal('second');
         expect(hookCounts.created).to.equal(1);
         expect(hookCounts.mounted).to.equal(1);
+        root.remove();
+    });
+
+    it('should signal the next app mount after the swap, never before', async () => {
+        const root = document.createElement('div');
+
+        root.innerHTML =
+            '<div class="app"><p class="page">Server page</p></div>';
+        document.body.append(root);
+
+        const releaseRef: { release?: () => void } = {};
+        const seen: (string | undefined)[] = [];
+        const mounted = nextAppMount(window).then(() =>
+            seen.push(root.querySelector('.page')?.textContent)
+        );
+        const bootDone = hydrate({ app: makeLazyApp(releaseRef)(), root });
+
+        await macrotasks(5);
+        expect(seen).to.deep.equal([]);
+
+        releaseRef.release?.();
+        await bootDone;
+        await mounted;
+
+        expect(seen).to.deep.equal(['Client page']);
+        root.remove();
+    });
+
+    it('should signal the next app mount for an empty root', async () => {
+        const root = document.createElement('div');
+        const mounted = nextAppMount(window);
+
+        document.body.append(root);
+        await hydrate({ app: Shell(), root });
+
+        expect(
+            await Promise.race([
+                mounted.then(() => 'mounted'),
+                macrotasks(1).then(() => 'pending')
+            ])
+        ).to.equal('mounted');
         root.remove();
     });
 });

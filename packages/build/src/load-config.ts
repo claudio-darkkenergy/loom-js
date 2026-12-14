@@ -5,6 +5,7 @@
 import { build } from 'esbuild';
 
 import type { LoomConfigExport } from './config';
+import { randomUUID } from 'node:crypto';
 import { access, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -46,7 +47,7 @@ export const loadConfigFile = async (file: string): Promise<LoadedConfig> => {
     const configPath = path.resolve(file);
     const tempPath = path.join(
         path.dirname(configPath),
-        `.${path.basename(configPath)}.${Date.now()}.mjs`
+        `.${path.basename(configPath)}.${randomUUID().slice(0, 8)}.mjs`
     );
 
     await build({

@@ -5,6 +5,7 @@
 import type { Plugin } from 'esbuild';
 
 import type { ResolvedConfig } from './config';
+import { APP_ENTRY_GLOBAL, DOCUMENT_ROUTES_GLOBAL } from './islands';
 import path from 'node:path';
 
 export const ISLANDS_ENTRY_MODULE = 'loom-islands:entry';
@@ -15,11 +16,13 @@ export const ISLANDS_ENTRY_MODULE = 'loom-islands:entry';
  * @param sources Source keys (`<module path>#<export>`) of the island components.
  * @param root The project root the module paths are relative to.
  * @param setup The setup module's absolute path, if any.
+ * @param upgrade Whether island pages upgrade to the app entry the shell names.
  */
 export const islandsEntrySource = (
     sources: string[],
     root: string,
-    setup?: string
+    setup?: string,
+    upgrade = false
 ) =>
     [
         ...(setup ? [`import ${JSON.stringify(setup)};`] : []),
@@ -35,7 +38,15 @@ export const islandsEntrySource = (
         `};`,
         `const payload = document.getElementById(STATE_SCRIPT_ID)?.textContent?.trim();`,
         `payload && primeResources(JSON.parse(payload));`,
-        `hydrateIslands({ registry, root: document.getElementById(APP_ROOT_ID) ?? undefined });`
+        ...(upgrade
+            ? [
+                  `const entry = window.${APP_ENTRY_GLOBAL};`,
+                  `const upgrade = entry ? { documentRoutes: window.${DOCUMENT_ROUTES_GLOBAL}, entry } : undefined;`,
+                  `hydrateIslands({ registry, root: document.getElementById(APP_ROOT_ID) ?? undefined, upgrade });`
+              ]
+            : [
+                  `hydrateIslands({ registry, root: document.getElementById(APP_ROOT_ID) ?? undefined });`
+              ])
     ].join('\n');
 
 /** Serves the generated entry to esbuild as a virtual module. */

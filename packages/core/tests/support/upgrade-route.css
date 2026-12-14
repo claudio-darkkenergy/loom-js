@@ -1,0 +1,4 @@
+/* A route stylesheet for the island upgrade specs. */
+.upgraded {
+    outline-color: rgb(1, 2, 3);
+}

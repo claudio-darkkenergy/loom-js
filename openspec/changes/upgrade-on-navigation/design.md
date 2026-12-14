@@ -51,9 +51,9 @@ Without `upgrade`, today's document mode is unchanged. That keeps apps built wit
 
 The upgrade then wires itself in:
 
-- it exits document mode when it starts;
-- while it runs, `route()` on that window calls the upgrade instead of assigning `location`;
-- a pending flag makes any further navigation a document load.
+- document mode takes the upgrade as its navigator, so `route()` on that window offers each non-link navigation to the upgrade before assigning `location`;
+- a pending flag makes any further navigation a document load;
+- it exits document mode once the app has mounted.
 
 Alternative: put the upgrade in the generated islands entry. That would duplicate router logic outside core and leave `route()` calls from islands unhandled.
 
@@ -65,7 +65,7 @@ Alternative: a literal `import()` of the app entry module inside the islands ent
 
 ### D4: Swap detection through an internal app-mounted signal
 
-`hydrate` resolves an internal per-window deferred after its swap (`lib/app-mounted.ts`). This is not public API. The upgrade awaits it, bounded by `maxWait`, and then:
+`hydrate` notifies per-window waiters after its swap, and on the empty-root path (`lib/app-mounted.ts`). This is not public API. The upgrade subscribes to the next mount before it imports the entry, awaits the import plus that mount, bounded by `maxWait`, and then:
 
 - scrolls to the fragment or the top (D5);
 - clears the pending flag.
@@ -82,7 +82,7 @@ Both entries share the core chunk (Context), so the islands runtime and the app 
 
 ### D6: Delegated links and intent preload
 
-`hydrateIslands` with `upgrade` adds one click listener on the document. It runs in the bubble phase, so island handlers run first and can `preventDefault`.
+`hydrateIslands` with `upgrade` adds one click listener on the app root. It runs in the bubble phase, so island handlers run first and can `preventDefault`. The root holds every link the build renders, and the app swaps into the same root.
 
 A click upgrades only when all of these hold:
 
@@ -93,11 +93,11 @@ A click upgrades only when all of these hold:
 
 `route()` from an island already returns early for links in document mode, so those clicks reach the listener too. Calls to `route()` that aren't link clicks go through D2's hook.
 
-Intent preload uses `pointerover`, `focusin` and `touchstart` on eligible links. The first one adds a single `<link rel="modulepreload" href=entry>`.
+Intent preload uses `pointerover`, `focusin` and `touchstart` on eligible links in the root. The first one adds a single `<link rel="modulepreload" href=entry>`.
 
 ### D7: `_lifeCycles.observe` once per root
 
-Both `hydrateIslands` and `hydrate` call `_lifeCycles.observe(appRoot)`. After an upgrade, the same root would have two observers dispatching every mount and unmount. `observe` becomes idempotent per root.
+Both `hydrateIslands` and `hydrate` call `_lifeCycles.observe(appRoot)`. After an upgrade, the same root would have two observers walking every mutation. Dispatch already skips a state the instance holds, so handlers wouldn't run twice, but each mutation would be walked twice for the page's lifetime. `observe` becomes idempotent per root; the mounted sweep still runs on each call.
 
 When the app's swap removes the island ranges, the islands' unmount handlers run through the existing observer, the same way an app route change unmounts components.
 
@@ -118,6 +118,8 @@ Before deciding, find the cause of the 1.4 KB the docs routes gain in an islands
 
 - if islands win on boot JS and the upgrade navigation is no slower than a document load, switch to `auto` and record the numbers;
 - otherwise keep `app` and record why.
+
+**Outcome (Dec 11):** keep `app`. Islands cut boot JS on `/` and `/benchmarks`, but docs topics load 2.1 KB more, because the island runtime sits in the core chunk every page shares. The first click from `/` to a topic took 1251 ms against 1030 ms in `app`, and a document load shows the topic at about 209 ms. Numbers in `notes.md`. Separating the island runtime from the shared core chunk is a follow-up change.
 
 ## Risks / Trade-offs
 

@@ -12,6 +12,7 @@ import type {
     RenderDependencies,
     ResolvedConfig
 } from './config';
+import { SPA_ENTRY_NAME } from './esbuild-options';
 import {
     classOf,
     type HoleClass,
@@ -234,8 +235,12 @@ export interface RenderedIsland {
 
 /** A rendered route's hydration: its mode and islands. */
 export interface RenderedHydration extends HydrationSelection {
-    /** Gzip bytes the route loads at boot, and the app entry's. */
-    bootJs?: { app: number; route: number };
+    /**
+     * Gzip bytes the route loads at boot, and what an app page of the route
+     * loads: the app entry plus the route's page chunk. `appPage` is `false`
+     * when no page chunk matched, so `app` counts the entry alone.
+     */
+    bootJs?: { app: number; appPage: boolean; route: number };
     islands: RenderedIsland[];
     lifts: { component: string; into: string; reason: string }[];
     /** For an `app` route whose root is interactive: its signals. */
@@ -287,10 +292,13 @@ const hydrateNote = ({
                   ', '
               )}${islands.length > 3 ? ` +${islands.length - 3} more` : ''})`
         : '';
+    const app = bootJs
+        ? `${kilobytes(bootJs.app)}${bootJs.appPage ? '' : ', entry only: no page chunk found'}`
+        : '';
     const boot = bootJs
         ? bootJs.route
-            ? `, boot JS ${kilobytes(bootJs.route)} vs app ${kilobytes(bootJs.app)}`
-            : `, no JS (app ${kilobytes(bootJs.app)})`
+            ? `, boot JS ${kilobytes(bootJs.route)} vs app ${app}`
+            : `, no JS (app ${app})`
         : '';
 
     return ` hydrate: ${mode}${listed} (${source === 'auto' ? reason : `explicit: ${reason}`})${boot}`;
@@ -400,7 +408,10 @@ export const renderRoutes = async (
         // A third entry creates chunks the app never imports; app shells
         // must not load them.
         const shellHtml = islandsFiles
-            ? pruneAppScripts(preloaded, islandsFiles.app)
+            ? pruneAppScripts(
+                  preloaded,
+                  islandsFiles.appRouteOf(shellRoute) ?? islandsFiles.app
+              )
             : preloaded;
 
         shells.set(shellRoute, shellHtml);
@@ -476,10 +487,13 @@ export const renderRoutes = async (
               } as const);
         const routeIslands =
             hydration.mode === 'islands' ? (output.islands ?? []) : [];
+        const appPageFiles = islandsFiles?.appRouteOf(shellRoute);
+        const appFiles = appPageFiles ?? islandsFiles?.app ?? [];
         const hydrate: RenderedHydration = {
             ...hydration,
             bootJs: islandsFiles && {
-                app: islandsFiles.gzipSize(islandsFiles.app),
+                app: islandsFiles.gzipSize(appFiles),
+                appPage: !!appPageFiles,
                 route:
                     hydration.mode === 'islands'
                         ? routeIslands.length
@@ -490,7 +504,7 @@ export const renderRoutes = async (
                                   )
                               ])
                             : 0
-                        : islandsFiles.gzipSize(islandsFiles.app)
+                        : islandsFiles.gzipSize(appFiles)
             },
             islands: routeIslands.map(({ component, id, signals, source }) => ({
                 component,
@@ -608,15 +622,19 @@ const shellFiles = async (
     return nested.flat();
 };
 
-/** Writes the document routes into every shell, so SPA pages never claim them. */
+/**
+ * Writes the document routes into every shell, so SPA pages never claim
+ * them, and the app entry an island page upgrades to, if any.
+ */
 export const injectDocumentRoutes = async (
     outDir: string,
-    routes: string[]
+    routes: string[],
+    appEntry?: string
 ) => {
     for (const file of await shellFiles(outDir)) {
         await writeFile(
             file,
-            withDocumentRoutes(await readFile(file, 'utf8'), routes)
+            withDocumentRoutes(await readFile(file, 'utf8'), routes, appEntry)
         );
     }
 };
@@ -717,7 +735,16 @@ export const writeServerOutput = async (
         console.info(`> ${pattern} → ${mode} (rule)`)
     );
     await writeManifest(config.outDir, manifest);
-    await injectDocumentRoutes(config.outDir, documentRoutesOf(manifest));
+    await injectDocumentRoutes(
+        config.outDir,
+        documentRoutesOf(manifest),
+        config.render.hydrate.navigation === 'upgrade' &&
+            Object.values(manifest.routes).some(
+                ({ hydrate }) => hydrate?.mode === 'islands'
+            )
+            ? `/${SPA_ENTRY_NAME}.js`
+            : undefined
+    );
 
     // A re-run must not leave a handler from an earlier selection behind.
     await rm(path.join(config.outDir, HANDLER_FILE), { force: true });

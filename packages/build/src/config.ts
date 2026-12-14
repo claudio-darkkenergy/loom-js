@@ -77,6 +77,11 @@ export interface HydrateOptions {
      * whole app otherwise. `'app'` turns islands off.
      */
     mode?: 'auto' | HydrationMode;
+    /**
+     * How island pages navigate within the app: `'upgrade'` (default) loads
+     * the app on the first in-app navigation; `'document'` loads documents.
+     */
+    navigation?: 'upgrade' | 'document';
     /** Modes by path pattern, with `render.routes`' pattern rules. */
     routes?: Record<string, HydrationMode>;
     /** A module the islands entry imports first, for app boot side effects. */

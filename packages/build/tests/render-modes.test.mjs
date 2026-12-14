@@ -88,6 +88,20 @@ describe('render patterns', () => {
         assert.throws(() => validateRenderOptions({ mode: 'edge' }), /"edge"/);
     });
 
+    it('defaults hydrate navigation to upgrade and rejects an unknown one, naming it', () => {
+        assert.equal(auto.hydrate.navigation, 'upgrade');
+        assert.equal(
+            validateRenderOptions({ hydrate: { navigation: 'document' } })
+                .hydrate.navigation,
+            'document'
+        );
+        assert.throws(
+            () =>
+                validateRenderOptions({ hydrate: { navigation: 'prefetch' } }),
+            /navigation.*"prefetch"/
+        );
+    });
+
     it('keeps the shell fallback for unenumerated paths without a server rule', () => {
         const routes = { '/docs/*': 'reactive', '/legal/*': 'static' };
 

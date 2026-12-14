@@ -2,10 +2,11 @@
 // generated islands entry, island-route shells, trimmed state, document
 // routes, and the report and manifest, against the built `dist/` entry and
 // the `tests/fixtures/islands-app` fixture.
-import { describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
+import puppeteer from 'puppeteer';
 
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -16,9 +17,11 @@ const {
     injectComponentNames,
     loadConfig,
     outputClosure,
+    pruneAppScripts,
     readIslandsFiles,
     resolveConfig,
     selectHydration,
+    serve,
     toIslandShell,
     validateRenderOptions
 } = await import('../dist/index.mjs');
@@ -169,6 +172,59 @@ describe('hydration selection', () => {
     });
 });
 
+describe('app boot files per route', () => {
+    it("adds the route's page chunk to the app entry's closure", async () => {
+        const outDir = await tempOutDir();
+        const files = {
+            'static/js/islands.js': 'import"../../chunk-core.js";',
+            'static/js/spa.js':
+                'import"../../chunk-core.js";const pages={"/":()=>import("../../pages-H1.js"),"/docs":()=>import("../../docs-H2.js")};',
+            'chunk-core.js': 'export const core = 1;',
+            'pages-H1.js': 'import"./chunk-home.js";export default 1;',
+            'chunk-home.js': 'export const home = 1;',
+            'docs-H2.js': 'export default 2;'
+        };
+
+        await mkdir(path.join(outDir, 'static/js'), { recursive: true });
+
+        for (const [file, contents] of Object.entries(files)) {
+            await writeFile(path.join(outDir, file), contents);
+        }
+
+        const islandsFiles = await readIslandsFiles(outDir);
+
+        assert.deepEqual(islandsFiles.appRouteOf('/').sort(), [
+            'chunk-core.js',
+            'chunk-home.js',
+            'pages-H1.js',
+            'static/js/spa.js'
+        ]);
+        assert.deepEqual(islandsFiles.appRouteOf('/docs').sort(), [
+            'chunk-core.js',
+            'docs-H2.js',
+            'static/js/spa.js'
+        ]);
+        assert.equal(islandsFiles.appRouteOf('/legal'), undefined);
+        // An app shell keeps its section's page chunk tags.
+        assert.equal(
+            pruneAppScripts(
+                [
+                    '<script defer src="/static/js/spa.js" type="module"></script>',
+                    '<script defer src="/pages-H1.js" type="module"></script>',
+                    '<script defer src="/docs-H2.js" type="module"></script>',
+                    '<script defer src="/static/js/islands.js" type="module"></script>'
+                ].join('\n'),
+                islandsFiles.appRouteOf('/')
+            ),
+            '<script defer src="/static/js/spa.js" type="module"></script>\n<script defer src="/pages-H1.js" type="module"></script>\n'
+        );
+        assert.ok(
+            islandsFiles.gzipSize(islandsFiles.appRouteOf('/')) >
+                islandsFiles.gzipSize(islandsFiles.app)
+        );
+    });
+});
+
 describe('production build with islands', () => {
     it('selects each route’s hydration mode and records it', async () => {
         const { outDir } = await builtIslandsApp();
@@ -250,6 +306,37 @@ describe('production build with islands', () => {
         assert.match(
             await read(outDir, 'app/index.html'),
             /__DOCUMENT_ROUTES__/
+        );
+    });
+
+    it('exposes the app entry to island pages without loading it', async () => {
+        const { outDir } = await builtIslandsApp();
+        const docs = await read(outDir, 'docs/a/index.html');
+        const entry = await read(outDir, 'static/js/islands.js');
+
+        assert.match(
+            docs,
+            /<script>window\.__APP_ENTRY__ = "\/static\/js\/spa\.js"<\/script>/
+        );
+        assert.doesNotMatch(docs, /<(?:script|link)[^>]*spa\.js/);
+        assert.match(entry, /__APP_ENTRY__/);
+        assert.match(entry, /upgrade:/);
+    });
+
+    it('leaves island pages on document navigation with navigation document', async () => {
+        const { outDir } = await captureBuild({
+            render: {
+                hydrate: { navigation: 'document', setup: './src/setup.ts' }
+            }
+        });
+
+        assert.doesNotMatch(
+            await read(outDir, 'docs/a/index.html'),
+            /__APP_ENTRY__/
+        );
+        assert.doesNotMatch(
+            await read(outDir, 'static/js/islands.js'),
+            /__APP_ENTRY__|upgrade:/
         );
     });
 
@@ -425,5 +512,58 @@ describe('production build with islands', () => {
         assert.equal(await readIslandsFiles(outDir), undefined);
         assert.ok(!report.some((line) => line.includes('rebuilding')));
         assert.match(await read(outDir, 'app/index.html'), /spa\.js/);
+    });
+});
+
+describe('island page upgrade in a browser', () => {
+    let browser;
+    let origin;
+    let server;
+
+    before(async () => {
+        const { outDir } = await builtIslandsApp();
+
+        server = await serve(await resolveIslandsApp(outDir), { port: 0 });
+        origin = `http://localhost:${server.port}`;
+        browser = await puppeteer.launch();
+    });
+
+    after(async () => {
+        await browser?.close();
+        await server?.stop();
+    });
+
+    it('upgrades a link click to the app, and renders the island route on back', async () => {
+        const page = await browser.newPage();
+        const errors = [];
+        let documentLoads = 0;
+
+        page.on('pageerror', (error) => errors.push(error.message));
+        page.on('request', (request) => {
+            request.isNavigationRequest() &&
+                request.frame() === page.mainFrame() &&
+                documentLoads++;
+        });
+        await page.goto(`${origin}/docs/a`, { waitUntil: 'networkidle0' });
+        await page.evaluate(() => (window.marker = 'island page'));
+        await page.click('.to-app');
+        await page.waitForFunction(() =>
+            document.querySelector('main')?.textContent.includes('count 0')
+        );
+
+        assert.equal(await page.evaluate(() => location.pathname), '/app');
+        assert.equal(await page.evaluate(() => window.marker), 'island page');
+
+        await page.goBack();
+        await page.waitForFunction(() =>
+            document
+                .querySelector('main')
+                ?.textContent.includes('TOPIC_BODY_MARKER')
+        );
+
+        assert.equal(await page.evaluate(() => window.marker), 'island page');
+        assert.equal(documentLoads, 1);
+        assert.deepEqual(errors, []);
+        await page.close();
     });
 });
