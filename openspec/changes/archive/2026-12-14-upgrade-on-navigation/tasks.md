@@ -64,4 +64,4 @@
     - `test-ci` for core, build, create, loom and devtools;
     - `format:check`;
     - `openspec validate --strict`.
-- [ ] 5.5 After the code is on main, push and publish the `hydration` and `build-tool` topics.
+- [x] 5.5 After the code is on main, push and publish the `hydration` and `build-tool` topics.
