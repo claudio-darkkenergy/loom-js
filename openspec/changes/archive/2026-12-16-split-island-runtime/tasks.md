@@ -21,4 +21,4 @@
 - [x] 5.2 Changesets: core minor (breaking move), build patch; `check-release-sync`.
 - [x] 5.3 SOLID-AUDIT-REPORT entry for `src/islands.ts`; `.claude/skills/skill-config.md` core entries; CLAUDE.md docs app paragraph.
 - [x] 5.4 Full verification: `pnpm build`, `test-ci` for core, build, create, loom and devtools, `format:check`, `openspec validate --strict`.
-- [ ] 5.5 After the code is on main, push and publish the `hydration` topic.
+- [x] 5.5 After the code is on main, push and publish the `hydration` topic.
