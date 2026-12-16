@@ -1,5 +1,11 @@
 # @loom-js/create
 
+## 0.1.8
+
+### Patch Changes
+
+- 1543a3c: Scaffolds target `@loom-js/core` 0.28 and `@loom-js/build` 0.10, so app-hydrated pages in new apps' islands builds don't load the island runtime.
+
 ## 0.1.7
 
 ### Patch Changes

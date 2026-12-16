@@ -1,5 +1,11 @@
 # @loom-js/core
 
+## 0.28.0
+
+### Minor Changes
+
+- 1543a3c: `hydrateIslands` moves to its own entry, `@loom-js/core/islands`, and `@loom-js/core` no longer exports it. Bundlers count every module a package's main entry re-exports as reached by each page that imports it, so app-hydrated pages in an islands build were loading the island runtime. Apps that call `hydrateIslands` themselves change the import.
+
 ## 0.27.0
 
 ### Minor Changes
