@@ -1,5 +1,11 @@
 # @loom-js/build
 
+## 0.10.1
+
+### Patch Changes
+
+- 1543a3c: The generated islands entry imports `hydrateIslands` from `@loom-js/core/islands`, so app-hydrated routes in an islands build no longer load the island runtime.
+
 ## 0.10.0
 
 ### Minor Changes
