@@ -26,7 +26,8 @@ export const islandsEntrySource = (
 ) =>
     [
         ...(setup ? [`import ${JSON.stringify(setup)};`] : []),
-        `import { APP_ROOT_ID, STATE_SCRIPT_ID, hydrateIslands, primeResources } from '@loom-js/core';`,
+        `import { APP_ROOT_ID, STATE_SCRIPT_ID, primeResources } from '@loom-js/core';`,
+        `import { hydrateIslands } from '@loom-js/core/islands';`,
         `const registry = {`,
         ...sources.map((key) => {
             const separator = key.lastIndexOf('#');

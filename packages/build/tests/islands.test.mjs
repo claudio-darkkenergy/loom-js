@@ -285,6 +285,42 @@ describe('production build with islands', () => {
         assert.doesNotMatch(app, /islands\.js/);
     });
 
+    it('keeps the island runtime out of app routes', async () => {
+        const { outDir } = await builtIslandsApp();
+        // Each shell's scripts plus their static imports, as file contents.
+        const bootScriptsOf = async (route) => {
+            const html = await read(outDir, `${route}/index.html`);
+            const queue = Array.from(
+                html.matchAll(/<script[^>]* src="\/([^"]+)"/g),
+                ([, src]) => src
+            );
+            const seen = new Map();
+
+            while (queue.length) {
+                const file = queue.shift();
+
+                if (!seen.has(file)) {
+                    const source = await read(outDir, file);
+
+                    seen.set(file, source);
+                    queue.push(
+                        ...Array.from(
+                            source.matchAll(/from\s*"\.\/([^"]+\.js)"/g),
+                            ([, spec]) =>
+                                path.posix.join(path.posix.dirname(file), spec)
+                        )
+                    );
+                }
+            }
+
+            return [...seen.values()].join('\n');
+        };
+
+        // The island boot's warning scope survives minification.
+        assert.match(await bootScriptsOf('docs/a'), /hydrateIslands/);
+        assert.doesNotMatch(await bootScriptsOf('app'), /hydrateIslands/);
+    });
+
     it('dehydrates only what islands read', async () => {
         const { outDir } = await builtIslandsApp();
 
@@ -334,9 +370,10 @@ describe('production build with islands', () => {
             await read(outDir, 'docs/a/index.html'),
             /__APP_ENTRY__/
         );
+        // The entry builds the upgrade option only from this global.
         assert.doesNotMatch(
             await read(outDir, 'static/js/islands.js'),
-            /__APP_ENTRY__|upgrade:/
+            /__APP_ENTRY__/
         );
     });
 

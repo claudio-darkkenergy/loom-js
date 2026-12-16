@@ -4,12 +4,9 @@ In an islands build, the island runtime (`hydrateIslands` and the upgrade) lands
 
 ## What Changes
 
-- App-hydrated routes in an islands build load no island runtime code, and island routes load no app-only core code that their islands don't reach.
-- The fix sits in how `@loom-js/core` is packaged for bundlers. The likely cause is that terser joins core's top-level declarations into a few large statements, so a bundler can't put the island runtime in a different chunk from the code around it. A spike confirms the cause before choosing between:
-    - keeping top-level declarations separate in the ES output;
-    - shipping the ES output as one module per source file.
-- No API changes. Import paths stay the same.
-- The docs app is measured again in `auto`. If topics no longer grow, D9's other condition (navigation speed) decides the mode.
+- **BREAKING:** `hydrateIslands` and its types move from `@loom-js/core` to a new `@loom-js/core/islands` entry. The build's generated islands entry imports it from there. Apps that call `hydrateIslands` themselves change one import.
+- App-hydrated routes in an islands build load no island runtime code.
+- The docs app is measured again in `auto` and its mode decided by the recorded rule.
 
 ## Capabilities
 
@@ -19,11 +16,12 @@ None.
 
 ### Modified Capabilities
 
-- `island-delivery`: a new requirement that each route loads only the core code its hydration mode reaches, with the report figure as the check.
+- `island-delivery`: a new requirement that app routes in an islands build load no island runtime.
 
 ## Impact
 
-- **Core:** `packages/core/rollup.config.ts` (ES output options); `package.json` only if the output layout changes.
-- **Build:** a test in `tests/islands.test.mjs` that app-route chunks carry no island runtime.
-- **Docs app:** a re-measure recorded in the change's `notes.md`, and the `loom.config.ts` comment if the decision changes.
-- **Releases:** core patch changeset (no API change).
+- **Core:** `src/islands.ts` (new entry), `src/index.ts`, `rollup.config.ts`, `package.json` exports; the two island specs import from the new entry.
+- **Build:** `src/islands-entry.ts` imports `hydrateIslands` from `@loom-js/core/islands`; a test in `tests/islands.test.mjs` that app routes carry no island runtime.
+- **Docs:** `docs/topics/11-hydration.md` (import path, corrected numbers), `docs/content-map.md`.
+- **Docs app:** a re-measure recorded in `notes.md`, and the `loom.config.ts` comment.
+- **Releases:** core minor, build patch, create patch if the release-sync check asks.

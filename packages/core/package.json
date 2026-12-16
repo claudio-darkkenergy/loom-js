@@ -24,6 +24,11 @@
             "module": "./dist/devtools.mjs",
             "default": "./dist/devtools.js"
         },
+        "./islands": {
+            "types": "./dist/islands.d.ts",
+            "module": "./dist/islands.mjs",
+            "default": "./dist/islands.js"
+        },
         "./precompile": {
             "types": "./dist/precompile.d.ts",
             "module": "./dist/precompile.mjs",

@@ -1,15 +1,15 @@
 ## ADDED Requirements
 
-### Requirement: Routes load only the core code their mode reaches
+### Requirement: App routes load no island runtime
 
-In a build with island routes, an app-hydrated route SHALL load no island runtime code, and its boot JS SHALL match the same route in an app-mode build of the same app. An island route's core code SHALL be limited to what the islands entry and its islands reach.
+In a build with island routes, the scripts an app-hydrated route loads at boot SHALL NOT contain the island runtime. Island routes SHALL load it through the islands entry.
 
 #### Scenario: App route in an islands build
 
 - **WHEN** the islands fixture is built with at least one island route and one app route
-- **THEN** no script the app route loads contains the island runtime
+- **THEN** no script the app route loads, directly or through static imports, contains the island runtime, and the island route's scripts do
 
-#### Scenario: Docs topics in auto mode
+#### Scenario: Calling the island boot directly
 
-- **WHEN** the docs app is built in `auto` mode and in `app` mode
-- **THEN** a docs topic's boot JS is the same in both builds
+- **WHEN** an app boots island pages without `loom build`
+- **THEN** it imports `hydrateIslands` from `@loom-js/core/islands`, and `@loom-js/core` no longer exports it

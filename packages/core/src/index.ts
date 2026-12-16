@@ -14,7 +14,6 @@ export * from './config';
 export * from './define-element';
 export * from './elements';
 export * from './hydrate';
-export * from './hydrate-islands';
 export * from './lazy-import';
 export * from './resource';
 export * from './router';

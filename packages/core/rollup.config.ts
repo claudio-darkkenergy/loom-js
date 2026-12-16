@@ -12,6 +12,7 @@ const pkg = JSON.parse(readFileSync('./package.json', 'utf8'));
 for (const typings of [
     'dist/devtools.d.ts',
     'dist/index.d.ts',
+    'dist/islands.d.ts',
     'dist/precompile.d.ts',
     'dist/server.d.ts'
 ]) {
@@ -49,6 +50,7 @@ const rollupConfig = [
         input: {
             devtools: './src/devtools.ts',
             index: './src/index.ts',
+            islands: './src/islands.ts',
             precompile: './src/precompile.ts',
             server: './src/server.ts'
         },
@@ -86,6 +88,11 @@ const rollupConfig = [
     {
         input: './dist/typings/devtools.d.ts',
         output: { file: pkg.exports['./devtools'].types, format: 'es' },
+        plugins: [dts()]
+    },
+    {
+        input: './dist/typings/islands.d.ts',
+        output: { file: pkg.exports['./islands'].types, format: 'es' },
         plugins: [dts()]
     },
     {

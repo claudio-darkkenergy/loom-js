@@ -4,7 +4,8 @@
 import { expect } from '@esm-bundle/chai';
 import sinon from 'sinon';
 
-import { hydrateIslands, route } from '../../src';
+import { route } from '../../src';
+import { hydrateIslands } from '../../src/islands';
 import { setLocationOverride, type DomWindow } from '../../src/lib/dom';
 
 const APP_ENTRY = new URL('../support/upgrade-app-entry.ts', import.meta.url)

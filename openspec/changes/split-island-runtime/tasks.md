@@ -1,21 +1,24 @@
 ## 1. Spike
 
-- [ ] 1.1 Per D1, build core three ways (as today, `join_vars`/`sequences` off for ES, `preserveModules` for ES) and build the islands fixture and the docs app in `auto` against each. Record each variant's shared core chunk, app-route and island-route boot JS in `notes.md`, and pick the variant per D2.
+- [x] 1.1 Per D1, compare core builds on the islands fixture and record each variant's app-route and island-route boot JS in `notes.md`.
 
 ## 2. Core
 
-- [ ] 2.1 Apply the chosen variant in `packages/core/rollup.config.ts` for the ES output only, with a short comment saying why.
-- [ ] 2.2 `pnpm -F @loom-js/core build-package`, `test-ci`, `type-check`; check that `dist` still has one `lib/dom` instance across `.` and `./server`.
+- [x] 2.1 Per D2, add `src/islands.ts` as the `@loom-js/core/islands` entry (rollup input, typings, `package.json` exports) and stop re-exporting `hydrateIslands` from `src/index.ts`. Point the island specs at the new entry.
+- [x] 2.2 `pnpm -F @loom-js/core build-package`, `test-ci`, `type-check`, `type-check-tests`.
 
 ## 3. Build
 
-- [ ] 3.1 Per D3, a test in `packages/build/tests/islands.test.mjs`: no chunk an app route loads contains the island runtime. Run `test-ci` for build.
+- [x] 3.1 `islands-entry.ts` imports `hydrateIslands` from `@loom-js/core/islands`. Per D3, a test in `tests/islands.test.mjs`: the app route's boot scripts carry no island runtime. Run `test-ci` for build.
 
 ## 4. Docs app
 
-- [ ] 4.1 Re-measure docs topics, `/` and `/benchmarks` in `app` and `auto` with the `upgrade-on-navigation` method, and record in `notes.md`. If topics match and the navigation condition in that change's D9 now holds, switch to `auto`; otherwise keep `app` and update the `loom.config.ts` comment.
+- [x] 4.1 Re-measure docs topics, `/` and `/benchmarks` in `app` and `auto`, plus the CTA navigation, and record in `notes.md`. Decide per the `app-island-hydration` rule and update the `loom.config.ts` comment.
 
-## 5. Release
+## 5. Docs and release
 
-- [ ] 5.1 Core patch changeset; `check-release-sync`.
-- [ ] 5.2 SOLID-AUDIT-REPORT and skill-config only if files or conventions changed.
+- [x] 5.1 `docs/topics/11-hydration.md`: the `@loom-js/core/islands` import, corrected numbers in "When islands pay off". `docs/content-map.md`: the new entry.
+- [x] 5.2 Changesets: core minor (breaking move), build patch; `check-release-sync`.
+- [x] 5.3 SOLID-AUDIT-REPORT entry for `src/islands.ts`; `.claude/skills/skill-config.md` core entries; CLAUDE.md docs app paragraph.
+- [x] 5.4 Full verification: `pnpm build`, `test-ci` for core, build, create, loom and devtools, `format:check`, `openspec validate --strict`.
+- [ ] 5.5 After the code is on main, push and publish the `hydration` topic.

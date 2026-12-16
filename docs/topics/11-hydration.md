@@ -205,8 +205,8 @@ With those changes, the build found islands:
 
 The same report line shows what islands save on the home page: 34.9 KB of boot JS against 41.9 KB for the app entry plus the home page's chunk, counting every script the page loads. Main-thread script time drops from 36 ms to 12 ms with the CPU throttled 4×, and `/benchmarks` shows the same pattern. This site still hydrates as `app`, for two reasons:
 
-- **Docs topics get heavier.** They stay `app` either way, but in an islands build they load 56.9 KB instead of 54.8 KB, because the island runtime ends up in the core chunk every page shares.
-- **The first click is slower.** Clicking "Get started" on the home page reaches the topic in 1251 ms after an upgrade, against 1030 ms as an SPA navigation. Both mostly wait on the topic's data; the upgrade adds the app's code loading after the click. A document load of the same topic shows its prerendered content in about 209 ms.
+- **Docs topics get heavier.** They stay `app` either way, but in an islands build they load 55.9 KB instead of 54.9 KB. The pages share finer chunks with the islands, and the extra imports between them add up.
+- **Navigation doesn't beat a document load.** Clicking "Get started" on the home page reaches the topic in 1094 ms after an upgrade, about the same as the 1109 ms of an SPA navigation. Both mostly wait on the topic's data, while a document load of the same topic shows its prerendered content in about 170 ms.
 
 So the site sets `render: { hydrate: { mode: 'app' } }` and keeps the islands-ready shell for later.
 
@@ -227,7 +227,7 @@ Islands pay off when a page is large and mostly static, and its interactive part
 
 ### hydrateIslands
 
-`hydrateIslands({ registry, root, globalConfig, maxWait, replayEvents, upgrade })` - The boot for island pages. The build generates the entry that calls it, so apps rarely call it themselves.
+`hydrateIslands({ registry, root, globalConfig, maxWait, replayEvents, upgrade })` - The boot for island pages, imported from `@loom-js/core/islands`. The build generates the entry that calls it, so apps rarely call it themselves. It has its own entry so that app-hydrated pages, which import `@loom-js/core`, never load it.
 
 - `registry` - Importers by source key (`src/components/ThemeToggle.ts#ThemeToggle`), each resolving the component.
 - `root`, `globalConfig`, `maxWait` - As for `hydrate`. `maxWait` bounds each island's settle wait and the hole fetches.

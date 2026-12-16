@@ -4,14 +4,9 @@
 import { expect } from '@esm-bundle/chai';
 import sinon from 'sinon';
 
-import {
-    activity,
-    component,
-    createRoutes,
-    hydrateIslands,
-    route
-} from '../../src';
+import { activity, component, createRoutes, route } from '../../src';
 import { sourceComponent } from '../../src/devtools';
+import { hydrateIslands } from '../../src/islands';
 import { setLocationOverride, type DomWindow } from '../../src/lib/dom';
 import { renderPage } from '../../src/server';
 import type { Component, ContextFunction } from '../../src/types';

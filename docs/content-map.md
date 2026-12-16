@@ -218,7 +218,7 @@ it sits before `build-tool`.
   `components/site-header`, `components/navigation/route-button`, `pages/benchmarks/index.ts`;
   measurements in `openspec/changes/archive/*-docs-app-islands/notes.md` and
   `openspec/changes/archive/*-upgrade-on-navigation/notes.md`).
-- **Source:** `src/hydrate.ts`, `src/hydrate-islands.ts`, `src/settled.ts`, `src/lib/settlement.ts`,
+- **Source:** `src/hydrate.ts`, `src/hydrate-islands.ts`, `src/islands.ts`, `src/settled.ts`, `src/lib/settlement.ts`,
   `src/lib/event-replay.ts`, `src/lib/hydrating-roots.ts`, `src/lib/render-islands.ts`,
   `src/lib/context-tree.ts`, `src/lib/static-activities.ts`, `src/lib/document-mode.ts`,
   `src/lib/island-upgrade.ts`, `src/lib/app-mounted.ts`, `src/lib/scroll.ts`,
@@ -370,7 +370,7 @@ Every export of `src/index.ts`, `src/server.ts` and `src/precompile.ts` has a to
 | `createRoutes`, `route`, `routeEffect`, `watchRoute`, `locationEffect`, `watchLocation`, `redirect` | `routing`          |
 | `lazyImport`, `lazyContent`                                                                         | `lazy-imports`     |
 | `renderToString`, `renderToStringSync`, `renderPage`, `visit`                                       | `server-rendering` |
-| `hydrate`, `hydrateIslands`, `settled`                                                              | `hydration`        |
+| `hydrate`, `hydrateIslands` (`@loom-js/core/islands`), `settled`                                    | `hydration`        |
 | `resource`, `primeResources`, `dehydrate`, `serializeState`                                         | `dehydrated-state` |
 | `precompileTemplate` (`@loom-js/core/precompile`)                                                   | `build-tool`       |
 

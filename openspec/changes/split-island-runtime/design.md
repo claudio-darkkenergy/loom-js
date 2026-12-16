@@ -1,36 +1,34 @@
 ## Context
 
-Core's rollup build emits `dist/index.mjs` as one module, minified by terser. esbuild splits shared code across entries by top-level statement: a statement reached from both the islands entry and the app entry goes into a shared chunk. In `dist/index.mjs`, `hydrateIslands` is one declarator in a long `const …,…` statement that also declares shared helpers. That joined statement is the suspected reason the island runtime ends up in the shared chunk (see `upgrade-on-navigation/notes.md`, 4.1).
+Core ships `dist/index.mjs` as the browser entry, a barrel that re-exports every public module. The spike (`notes.md`, 1.1) found that esbuild treats every module a barrel re-exports as reached from each entry that imports the barrel, whether or not that entry uses it. The app entry imports `@loom-js/core`, so it reaches `hydrateIslands` and the upgrade, and esbuild puts them in the chunk both entries share.
 
 ## Goals / Non-Goals
 
 **Goals:**
 
-- App routes in an islands build load the same core bytes as in an app build.
-- Island routes load only the core code their islands and the islands entry reach.
-- Import paths, the CJS output and the single-instance guarantee for `lib/dom` state stay as they are.
+- App routes in an islands build load no island runtime.
+- The CJS output and the single-instance guarantee for shared core state stay as they are.
 
 **Non-Goals:**
 
-- New package entry points (for example `@loom-js/core/islands`). They would change import paths for a packaging fix.
-- Changing how the build tool chunks the app.
+- Removing the import/export glue between the chunks app and island pages share. That comes from how the app's own modules split, not from core.
+- Keeping app-only core code off island pages. Islands import components from the same barrel, so the same reachability rule applies; it would need a different split of the public API.
 
 ## Decisions
 
-### D1: Spike first
+### D1: The spike decides
 
-Build the islands fixture and the docs app in `auto` against core built three ways: as today, with terser's `join_vars` (and `sequences`) off for the ES output, and with `preserveModules` for the ES output. Compare the app routes' shared core chunk and the island routes' boot JS. The smallest change that leaves app routes equal to an app build wins.
+Three core builds were compared on the islands fixture: as shipped, with terser's declaration joining off, and with the ES output as one module per file. None removed the island runtime from the app route, because the barrel still re-exports it. Moving `hydrateIslands` out of the barrel did.
 
-### D2: Prefer compressor options over output layout
+### D2: A separate `@loom-js/core/islands` entry
 
-If D1 shows the joined declarations are the cause, turn off the joining for the ES output only. That keeps one module and adds a few bytes of `const` keywords before gzip. `preserveModules` is the fallback: it gives bundlers file-level boundaries, but it changes the dist layout and the `hoistTransitiveImports` and side-effect handling would need checking again.
+`hydrateIslands` and its exported types move to `src/islands.ts`, built as another entry of the same rollup config, so shared state modules stay one instance across entries. The main entry stops re-exporting it. The generated islands entry imports it from `@loom-js/core/islands`. This is a breaking change for apps that call `hydrateIslands` directly; core is pre-1.0 and has no aliases, so it ships as a minor.
 
 ### D3: A test guards it
 
-The islands fixture's build test asserts that no chunk an app route loads contains the island runtime's warning scope (`hydrateIslands`), which survives minification as a string.
+The islands fixture's build test follows each shell's scripts and their static imports, and asserts that an island route's closure contains the island runtime's warning scope (`hydrateIslands`, a string that survives minification) and the app route's doesn't.
 
 ## Risks / Trade-offs
 
-- **[Risk] esbuild still groups declarators** even when statements are separate → D1's `preserveModules` arm covers it.
-- **[Risk] ES output grows** slightly before compression → measure gzip in D1; the bundler re-minifies consumer builds anyway.
-- **[Trade-off] Different compression settings for ES and CJS** → the CJS output keeps today's settings, so Node consumers see no change.
+- **[Risk] A later re-export brings the runtime back into the barrel** → D3 fails the build tests.
+- **[Trade-off] One more import path to know** → only apps that boot islands without `loom build` use it, and the hydration topic documents it.
