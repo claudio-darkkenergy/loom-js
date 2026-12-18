@@ -34,4 +34,4 @@
 - [x] 6.2 `docs/content-map.md`, CLAUDE.md's docs-app sentence, `.claude/skills/skill-config.md`, SOLID audit entry for the new module.
 - [x] 6.3 Changesets: build minor (behavior change under the default `auto`); create patch if `check-release-sync` asks.
 - [x] 6.4 `pnpm build`, `test-ci` for build, create and loom, `format:check`, `openspec validate --strict`.
-- [ ] 6.5 After the code is on main, push and publish the `build-tool` and `hydration` topics.
+- [x] 6.5 After the code is on main, push and publish the `build-tool` and `hydration` topics.

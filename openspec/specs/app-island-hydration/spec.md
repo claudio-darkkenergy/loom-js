@@ -2,7 +2,7 @@
 
 ## Purpose
 
-TBD - created by archiving change docs-app-islands. Update Purpose after archive.
+How the docs app (`apps/loom`) is set up for islands: a root that isn't interactive, document titles that follow navigation from the app boot, and a hydration mode left to the build.
 
 ## Requirements
 
@@ -15,20 +15,6 @@ The docs app's root instance SHALL carry no interactivity signals: no event bind
 - **WHEN** the docs app is built with `render.hydrate.mode` left at `auto`
 - **THEN** `/` and `/benchmarks` report `islands` with named islands, not `app (root PageLayout: …)`
 
-### Requirement: The hydration mode is a measured choice
-
-The docs app SHALL set its hydration mode explicitly in `loom.config.ts`, with the reason next to it. The measurements behind that choice SHALL be recorded per measured route: boot JS counting every script the page loads, main-thread script time, and navigation from an island page against a document load of the target. The docs app SHALL switch to `auto` only when islands load less JS on the island routes without adding JS to the app routes, and an upgrade navigation is no slower than a document load.
-
-#### Scenario: Every route reports an explicit mode
-
-- **WHEN** the production build runs
-- **THEN** every route's report line says `hydrate: app (explicit: …)`, and no islands entry is built
-
-#### Scenario: The reason is recorded
-
-- **WHEN** a reader opens `loom.config.ts`
-- **THEN** the comment next to `render.hydrate` names what kept `app`: docs topics load more JS in an islands build, and the first navigation from `/` is slower than a document load
-
 ### Requirement: Document titles follow SPA navigation from the app boot
 
 The app boot SHALL keep `document.title` on the current route's title once the app mounts. Island pages, which never run the app boot, SHALL keep the title the document was served with.
@@ -37,3 +23,17 @@ The app boot SHALL keep `document.title` on the current route's title once the a
 
 - **WHEN** a reader navigates client-side from a docs topic to `/benchmarks`
 - **THEN** the document title becomes the benchmarks title
+
+### Requirement: The build decides the hydration mode
+
+The docs app SHALL leave `render.hydrate.mode` at `auto` and let the build's hydration decision choose between islands and app hydration. The production build's report SHALL state the decision and the checks behind it, and `loom.config.ts` SHALL carry no hand-measured reason.
+
+#### Scenario: Every route reports the decision
+
+- **WHEN** the production build runs
+- **THEN** the report's hydration decision line gives the mode with its failed checks or passing figures, and every route's report line agrees with it
+
+#### Scenario: The reason is in the build output
+
+- **WHEN** a reader wants to know why the docs app hydrates as it does
+- **THEN** the build report and `server/manifest.json` name the checks and figures
