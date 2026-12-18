@@ -400,7 +400,7 @@ A route hydrates one of two ways:
 - `app` - The whole app boots with [`hydrate`](/docs/hydration), as every route did before islands.
 - `islands` - Only the interactive subtrees boot, with [`hydrateIslands`](/docs/hydration#islands). Markup outside them ships no JS.
 
-By default the build chooses per route. It probes each rendered route with `{ islands: true }`, and the route hydrates as `islands` unless its root instance is interactive. A route with no islands and a static root ships no JS at all. Paths no route enumerates, and `client` routes, always hydrate as `app`.
+By default the build chooses per route. It probes each rendered route with `{ islands: true }`, and the route can hydrate as `islands` unless its root instance is interactive. The build then keeps those islands only if they [pay off](#the-islands-decision). A route with no islands and a static root ships no JS at all. Paths no route enumerates, and `client` routes, always hydrate as `app`.
 
 ```ts
 export default defineConfig({
@@ -424,6 +424,26 @@ An island route's shell scripts the islands entry instead of the app entry, link
 
 With `navigation: 'upgrade'` (the default), island shells also carry the app entry's URL in `window.__APP_ENTRY__`, and the islands entry passes it to [`hydrateIslands`](/docs/hydration#hydrateislands) as `upgrade`, so the first in-app navigation from an island page loads the app instead of a document. `navigation: 'document'` leaves it out.
 
+#### The islands decision
+
+Islands can cost more than they save, so under `mode: 'auto'` the build measures them. It compares the islands build with the app-only build it made first, in gzip bytes of the scripts each route loads, and keeps the islands only if all three checks pass:
+
+- **Island routes load less JS** than their app pages did.
+- **App routes load no more JS** than they did without islands. Splitting out islands can break shared code into more chunks, which every app route then loads.
+- **The first upgrade fits a budget.** With `navigation: 'upgrade'`, the first in-app navigation from an island page fetches the app JS that page didn't load. Hovering or touching a link starts that fetch, so the check asks whether it can finish before the click: at most `render.hydrate.upgradeBudgetKb`, 20 KB by default, about what slow 4G loads in that time. With `navigation: 'document'` this check always passes.
+
+If any check fails, every route the build chose islands for hydrates as `app`, and the client is rebuilt without them. That includes pages with nothing interactive, which load the app again. One line after the routes gives the decision, with the route that failed by the most:
+
+```text
+> hydrate: app (auto: app routes load more JS in an islands build: /app 24.5 KB → 25.8 KB; 1 of 3 checks failed)
+```
+
+Routes you set to `islands` yourself, with `mode` or `routes`, skip the checks and keep their islands.
+
+Measuring takes time: any build that finds islands renders its routes twice, whichever way the decision goes. If yours always ends in `app`, setting `mode: 'app'` skips the second render.
+
+#### The report
+
 The report gives each route's hydration mode, its islands, and the JS it loads at boot next to what an app-hydrated page of that route loads: the app entry plus the route's page chunk.
 
 ```
@@ -432,9 +452,9 @@ The report gives each route's hydration mode, its islands, and the JS it loads a
 > /app → static (reads no visit input or resources) hydrate: app (root App: activity), boot JS 24.5 KB vs app 24.5 KB
 ```
 
-The manifest records each route's `hydrate`: the mode, whether it was `auto` or `explicit`, its islands with source keys and signals, the boundaries that moved to a parent and why, and, for an `app` route, the root's signals. If inference collapses a page you expected to split, the root's signals say what to move into a child, and `island: false` on a component keeps it from being a boundary.
+The manifest's top-level `hydrate` records the decision, with each check's route and figures, and `loom prerender` keeps that decision when it re-renders a build. Each route also has its own `hydrate`: the mode, whether it was `auto` or `explicit`, its islands with source keys and signals, the boundaries that moved to a parent and why, and, for an `app` route, the root's signals. If inference collapses a page you expected to split, the root's signals say what to move into a child, and `island: false` on a component keeps it from being a boundary.
 
-[From app to islands](/docs/hydration#from-app-to-islands) walks through one app's report going from `app` to `islands`. [When islands pay off](/docs/hydration#when-islands-pay-off) explains why that app still chose `app`, and [Limitations](/docs/hydration#limitations) lists what islands can't do.
+[From app to islands](/docs/hydration#from-app-to-islands) walks through one app's report going from `app` to `islands`. [When islands pay off](/docs/hydration#when-islands-pay-off) explains why that app still hydrates as `app`, and [Limitations](/docs/hydration#limitations) lists what islands can't do.
 
 ## TypeScript
 

@@ -6,6 +6,7 @@ import { injectPrerender } from '@loom-js/core/server';
 import { parseHTML } from 'linkedom';
 
 import type {
+    HydrationMode,
     PrerenderBundle,
     PrerenderOptions,
     PrerenderOutput,
@@ -21,6 +22,11 @@ import {
     trimState
 } from './holes';
 import {
+    decideHydration,
+    describeDecision,
+    type HydrationDecision
+} from './hydration-decision';
+import {
     islandStateKeys,
     pruneAppScripts,
     selectHydration,
@@ -28,11 +34,17 @@ import {
     withDocumentRoutes,
     type HydrationSelection
 } from './islands';
-import { readIslandsFiles } from './islands-files';
+import {
+    type IslandsFiles,
+    readBuildFiles,
+    readIslandsFiles
+} from './islands-files';
 import {
     createManifest,
     documentRoutesOf,
+    MANIFEST_FILE,
     needsHandler,
+    type RenderManifest,
     writeManifest
 } from './manifest';
 import { type ModeSelection, explicitModeOf, selectMode } from './render-modes';
@@ -238,9 +250,10 @@ export interface RenderedHydration extends HydrationSelection {
     /**
      * Gzip bytes the route loads at boot, and what an app page of the route
      * loads: the app entry plus the route's page chunk. `appPage` is `false`
-     * when no page chunk matched, so `app` counts the entry alone.
+     * when no page chunk matched, so `app` counts the entry alone. `upgrade`,
+     * for an island route that upgrades, is the app JS it hasn't loaded.
      */
-    bootJs?: { app: number; appPage: boolean; route: number };
+    bootJs?: { app: number; appPage: boolean; route: number; upgrade?: number };
     islands: RenderedIsland[];
     lifts: { component: string; into: string; reason: string }[];
     /** For an `app` route whose root is interactive: its signals. */
@@ -256,6 +269,45 @@ export interface RenderedRoute extends ModeSelection {
     /** The configured route whose shell it renders into. */
     shell: string;
 }
+
+// What a route loads at boot in an islands build.
+const bootJsOf = (
+    files: IslandsFiles,
+    shell: string,
+    mode: HydrationMode,
+    sources: string[],
+    navigation: 'upgrade' | 'document'
+): NonNullable<RenderedHydration['bootJs']> => {
+    const pageFiles = files.appRouteOf(shell);
+    const app = files.gzipSize(pageFiles ?? files.app);
+    const figures = { app, appPage: !!pageFiles };
+
+    if (mode === 'app') {
+        return { ...figures, route: app };
+    }
+
+    // A route with no islands ships no script, so it never upgrades.
+    if (!sources.length) {
+        return { ...figures, route: 0 };
+    }
+
+    const boot = new Set([
+        ...files.boot,
+        ...sources.flatMap((source) => files.chunksOf(source))
+    ]);
+
+    return {
+        ...figures,
+        route: files.gzipSize(boot),
+        ...(navigation === 'upgrade'
+            ? {
+                  upgrade: files.gzipSize(
+                      files.app.filter((file) => !boot.has(file))
+                  )
+              }
+            : {})
+    };
+};
 
 const describeHole = ({ class: holeClass, dependencies, id }: RenderedHole) =>
     `${id} ${holeClass}${dependencies.visit.length ? ` (${dependencies.visit.map(({ name }) => name).join(', ')})` : ''}`;
@@ -339,6 +391,11 @@ export interface RenderRoutesOptions {
      * build rebuilds with one when any route selects them.
      */
     planIslands?: boolean;
+    /**
+     * The build's hydration decision. When it rejected islands, routes `auto`
+     * would make islands hydrate as the app.
+     */
+    decision?: HydrationDecision;
     /** Where report lines go. Default `console.info`. */
     report?: (line: string) => void;
 }
@@ -347,7 +404,11 @@ export const renderRoutes = async (
     config: ResolvedConfig,
     bundle: PrerenderBundle,
     onStep: StepTracker = () => {},
-    { planIslands = false, report = console.info }: RenderRoutesOptions = {}
+    {
+        decision,
+        planIslands = false,
+        report = console.info
+    }: RenderRoutesOptions = {}
 ): Promise<RenderedRoute[]> => {
     const hooks = hooksOf(config);
     const { outDir, routes: configuredRoutes } = config;
@@ -464,16 +525,25 @@ export const renderRoutes = async (
             id: hole.id
         }));
 
-        // Dev and unbuilt islands hydrate whole; a server route too when the
-        // build made no islands entry.
-        // Without an islands entry (and no rebuild to make one), a route
-        // can only hydrate whole.
+        // Without an islands entry (and no rebuild or decision to explain
+        // it), a route can only hydrate whole.
         const canIsland =
             isProduction &&
             config.render.hydrate.mode !== 'app' &&
-            (!!islandsFiles || planIslands);
-        const hydration = canIsland
+            (!!islandsFiles || planIslands || !!decision);
+        const selected = canIsland
             ? selectHydration(route, output, config.render.hydrate)
+            : undefined;
+        const hydration = selected
+            ? decision?.mode === 'app' &&
+              selected.mode === 'islands' &&
+              selected.source === 'auto'
+                ? ({
+                      mode: 'app',
+                      reason: 'islands rejected, see the hydrate line',
+                      source: 'auto'
+                  } as const)
+                : selected
             : ({
                   mode: 'app',
                   reason:
@@ -487,25 +557,17 @@ export const renderRoutes = async (
               } as const);
         const routeIslands =
             hydration.mode === 'islands' ? (output.islands ?? []) : [];
-        const appPageFiles = islandsFiles?.appRouteOf(shellRoute);
-        const appFiles = appPageFiles ?? islandsFiles?.app ?? [];
         const hydrate: RenderedHydration = {
             ...hydration,
-            bootJs: islandsFiles && {
-                app: islandsFiles.gzipSize(appFiles),
-                appPage: !!appPageFiles,
-                route:
-                    hydration.mode === 'islands'
-                        ? routeIslands.length
-                            ? islandsFiles.gzipSize([
-                                  ...islandsFiles.boot,
-                                  ...routeIslands.flatMap(({ source }) =>
-                                      islandsFiles.chunksOf(source)
-                                  )
-                              ])
-                            : 0
-                        : islandsFiles.gzipSize(appFiles)
-            },
+            bootJs:
+                islandsFiles &&
+                bootJsOf(
+                    islandsFiles,
+                    shellRoute,
+                    hydration.mode,
+                    routeIslands.map(({ source }) => source),
+                    config.render.hydrate.navigation
+                ),
             islands: routeIslands.map(({ component, id, signals, source }) => ({
                 component,
                 id,
@@ -651,11 +713,6 @@ export const runArtifacts = async (
     });
 };
 
-/**
- * Runs the prerender phase against an existing `outDir`: loads the bundle,
- * runs `setup`, renders every enumerated route, then runs `artifacts`.
- * Re-runnable.
- */
 /** The source keys of every island the rendered routes hydrate. */
 export const islandSourcesOf = (rendered: RenderedRoute[]) =>
     Array.from(
@@ -668,16 +725,54 @@ export const islandSourcesOf = (rendered: RenderedRoute[]) =>
 
 export interface PrerenderRunOptions {
     /**
-     * Rebuilds the client with an islands entry for these source keys.
-     * Called when routes select islands and the build has no islands entry;
-     * the routes are then rendered again against the new build.
+     * Rebuilds the client with an islands entry for these source keys, or
+     * with none when the list is empty. The routes then render again.
      */
-    rebuildWithIslands?: (sources: string[]) => Promise<void>;
+    rebuild?: (sources: string[]) => Promise<void>;
 }
 
+// Gzip bytes each route's app page loads in an app-only build, from its
+// shell: an unpruned shell can script chunks the app never imports.
+const appPageBytes = async (outDir: string, rendered: RenderedRoute[]) => {
+    const files = await readBuildFiles(outDir);
+    const bytes = new Map<string, number>();
+
+    for (const { route, shell } of rendered) {
+        const shellFile = shellFileOf(outDir, shell);
+        const html = await readFile(
+            (await exists(shellFile))
+                ? shellFile
+                : routeOutputPath(outDir, shell),
+            'utf8'
+        );
+
+        bytes.set(route, files.gzipSize(await files.pageOf(html)));
+    }
+
+    return bytes;
+};
+
+// The decision an earlier `loom build` recorded, for a prerender re-run.
+const recordedDecision = async (outDir: string) => {
+    try {
+        const manifest = JSON.parse(
+            await readFile(path.join(outDir, MANIFEST_FILE), 'utf8')
+        ) as RenderManifest;
+
+        return manifest.hydrate;
+    } catch {
+        return undefined;
+    }
+};
+
+/**
+ * Runs the prerender phase against an existing `outDir`: loads the bundle,
+ * runs `setup`, renders every enumerated route, decides `auto` hydration
+ * when it rebuilt with islands, then runs `artifacts`. Re-runnable.
+ */
 export const prerender = async (
     config: ResolvedConfig,
-    { rebuildWithIslands }: PrerenderRunOptions = {}
+    { rebuild }: PrerenderRunOptions = {}
 ) => {
     hooksOf(config);
 
@@ -687,30 +782,78 @@ export const prerender = async (
 
     // Held back until it's clear no rebuild follows.
     const firstReport: string[] = [];
+    // A re-run can't measure the app-only build, so it keeps the decision the
+    // build recorded.
+    let decision =
+        !rebuild &&
+        config.mode === 'production' &&
+        config.render.hydrate.mode === 'auto'
+            ? await recordedDecision(config.outDir)
+            : undefined;
     let rendered = await renderRoutes(config, bundle, undefined, {
-        planIslands: !!rebuildWithIslands,
+        decision,
+        planIslands: !!rebuild,
         report: (line) => firstReport.push(line)
     });
     const sources = islandSourcesOf(rendered);
 
-    if (
-        rebuildWithIslands &&
-        sources.length &&
-        !(await readIslandsFiles(config.outDir))
-    ) {
+    if (rebuild && sources.length && !(await readIslandsFiles(config.outDir))) {
+        const baseline = await appPageBytes(config.outDir, rendered);
+
         console.info(
             `> islands: rebuilding with an islands entry for ${sources.length} component(s)`
         );
-        await rebuildWithIslands(sources);
+        await rebuild(sources);
+
+        // The probe and the new bundle settle it, before any route renders.
+        const files = await readIslandsFiles(config.outDir);
+        const { navigation } = config.render.hydrate;
+
+        decision =
+            files &&
+            decideHydration(
+                rendered.map(({ hydrate, route, shell }) => {
+                    const { route: boot, upgrade } = bootJsOf(
+                        files,
+                        shell,
+                        hydrate.mode,
+                        hydrate.islands.map(({ source }) => source),
+                        navigation
+                    );
+
+                    return {
+                        baseline: baseline.get(route)!,
+                        boot,
+                        mode: hydrate.mode,
+                        route,
+                        source: hydrate.source,
+                        upgrade
+                    };
+                }),
+                config.render.hydrate
+            );
+
+        if (decision?.mode === 'app') {
+            const pinned = islandSourcesOf(
+                rendered.filter(({ hydrate }) => hydrate.source === 'explicit')
+            );
+
+            console.info(
+                `> islands: rejected by the hydration decision; rebuilding ${pinned.length ? `with an islands entry for ${pinned.length} pinned component(s)` : 'without islands'}`
+            );
+            await rebuild(pinned);
+        }
+
         bundle = await loadBundle(config.outDir);
         await runSetup(config, bundle);
-        rendered = await renderRoutes(config, bundle);
+        rendered = await renderRoutes(config, bundle, undefined, { decision });
     } else {
         firstReport.forEach((line) => console.info(line));
     }
 
+    decision && console.info(describeDecision(decision));
     config.mode === 'production' &&
-        (await writeServerOutput(config, bundle, rendered));
+        (await writeServerOutput(config, bundle, rendered, decision));
     await runArtifacts(config, bundle);
     console.info(`> prerender complete: ${rendered.length} route(s).`);
 };
@@ -722,13 +865,15 @@ export const prerender = async (
 export const writeServerOutput = async (
     config: ResolvedConfig,
     bundle: PrerenderBundle,
-    rendered: RenderedRoute[]
+    rendered: RenderedRoute[],
+    decision?: HydrationDecision
 ) => {
     const manifest = createManifest(
         rendered,
         config,
         changeSourceNamesOf(bundle),
-        (route) => shellRouteOf(route, config.routes)
+        (route) => shellRouteOf(route, config.routes),
+        decision
     );
 
     Object.entries(manifest.patterns).forEach(([pattern, { mode }]) =>

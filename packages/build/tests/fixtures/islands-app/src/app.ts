@@ -2,6 +2,7 @@ import { activity, component, locationEffect } from '@loom-js/core';
 
 import { Disclosure, Paragraph } from './components/Disclosure';
 import { FilterLayout } from './components/Filters';
+import { Glossary } from './components/Glossary';
 import { Chooser } from './components/Picker';
 import { SearchTrigger } from './components/SearchTrigger';
 import { ThemeToggle } from './components/ThemeToggle';
@@ -28,6 +29,8 @@ const pageFor = (pathname: string) => {
             return [FilterLayout(), Chooser()];
         case '/legal':
             return 'Terms apply.';
+        case '/glossary':
+            return Glossary();
         case '/app':
             return counter.effect(({ value }) => `count ${value}`);
         default:

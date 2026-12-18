@@ -9,7 +9,7 @@ The rule the docs app applied is mechanical, so the build can apply it: islands 
 ## What Changes
 
 - `auto` becomes a measured decision. After the islands build renders, the build checks the three conditions against the app-only build it already made first. If all hold, the islands build stands. If any fails, the build falls back to app hydration for every route `auto` chose islands for, rebuilds without those islands, and says which condition failed, with the numbers.
-- The conditions are computed from the build output, not timed in a browser. Conditions 1 and 2 compare gzip bytes of each route's boot closure across the two builds. Condition 3 counts what the upgrade adds over an in-app navigation: the app JS the island page didn't load at boot, which must fit within the boot savings.
+- The conditions are computed from the build output, not timed in a browser. Conditions 1 and 2 compare gzip bytes of each route's boot closure across the two builds. Condition 3 counts what the upgrade adds over an in-app navigation, the app JS the island page didn't load at boot, and requires it to fit a budget that intent preload can load before the click: `render.hydrate.upgradeBudgetKb`, default 20 KB gzip (slow 4G over a typical hover-to-click lead).
 - The build report gains a decision line, and `server/manifest.json` records the decision and each check's figures. `loom prerender` reads the recorded decision instead of reporting "the build has no islands entry".
 - Explicit choices skip the analysis: `mode: 'app'`, `mode: 'islands'` and `hydrate.routes` pins behave as today.
 - The docs app drops its explicit `mode: 'app'` and lets `auto` decide; the build reports `app` with the failed conditions.

@@ -73,8 +73,9 @@ export type HydrationMode = 'app' | 'islands';
 
 export interface HydrateOptions {
     /**
-     * `'auto'` (default): islands when a route's root isn't interactive, the
-     * whole app otherwise. `'app'` turns islands off.
+     * `'auto'` (default): islands when a route's root isn't interactive and
+     * the build measures that they pay off, the whole app otherwise. `'app'`
+     * turns islands off; `'islands'` requires them, unmeasured.
      */
     mode?: 'auto' | HydrationMode;
     /**
@@ -84,6 +85,12 @@ export interface HydrateOptions {
     navigation?: 'upgrade' | 'document';
     /** Modes by path pattern, with `render.routes`' pattern rules. */
     routes?: Record<string, HydrationMode>;
+    /**
+     * Under `auto` with `'upgrade'` navigation: the most app JS, in gzip KB,
+     * an island page's first upgrade may fetch. Default 20, about what loads
+     * on slow 4G between hovering a link and clicking it.
+     */
+    upgradeBudgetKb?: number;
     /** A module the islands entry imports first, for app boot side effects. */
     setup?: string;
 }

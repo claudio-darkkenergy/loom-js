@@ -8,11 +8,11 @@ How `render.hydrate.mode: 'auto'` decides whether a production build keeps the i
 
 ### Requirement: Auto keeps islands only when they pay off
 
-Under `auto`, when the probe chooses islands for any route, the build SHALL keep them only if three checks hold, and SHALL otherwise hydrate every route `auto` chose islands for as `app`. The checks SHALL compare the app-only client build made before the islands rebuild with the islands build, in gzip bytes of each route's static-import closure:
+Under `auto`, when the probe chooses islands for any route, the build SHALL keep them only if three checks hold, and SHALL otherwise hydrate every route `auto` chose islands for as `app`. The checks SHALL compare the app-only client build made before the islands rebuild with the islands build, in gzip bytes of the module scripts each route's page loads, with their static imports:
 
 1. Every route `auto` chose islands for loads less JS at boot than its app page did in the app-only build.
 2. Every route that hydrates as `app` loads no more JS in the islands build than in the app-only build.
-3. With `navigation: 'upgrade'`, for every route `auto` chose islands for, its boot JS plus the app JS its first upgrade fetches (the app entry's closure minus the files the route loaded at boot) is no more than its app page loaded in the app-only build. The target's page chunk and resources SHALL NOT count, since an app-mode navigation fetches them too. With `navigation: 'document'` this check SHALL pass.
+3. With `navigation: 'upgrade'`, for every route `auto` chose islands for that has islands, the app JS its first upgrade fetches (the app entry's closure minus the files the route loaded at boot) is no more than `render.hydrate.upgradeBudgetKb` (default 20 KB). With `navigation: 'document'` this check SHALL pass.
 
 The checks SHALL be computed from the output, with no browser, so the same sources give the same decision.
 
@@ -26,14 +26,14 @@ The checks SHALL be computed from the output, with no browser, so the same sourc
 - **WHEN** `/docs/a` hydrates as `app` and loads 55.9 KB in the islands build against 54.9 KB in the app-only build
 - **THEN** every route hydrates as `app`, and the build names check 2, `/docs/a` and both sizes
 
-#### Scenario: Upgrade costs more than the savings
+#### Scenario: Upgrade over budget
 
-- **WHEN** `navigation` is `'upgrade'`, `/` boots with 30 KB against 42 KB as an app page, and its first upgrade fetches 15 KB of app JS
-- **THEN** every route hydrates as `app`, and the build names check 3, `/` and the figures
+- **WHEN** `navigation` is `'upgrade'`, `upgradeBudgetKb` is unset, and `/`'s first upgrade fetches 26 KB of app JS
+- **THEN** every route hydrates as `app`, and the build names check 3, `/`, 26 KB and the 20 KB budget
 
-#### Scenario: Upgrade target reads resources
+#### Scenario: Upgrade within a set budget
 
-- **WHEN** `navigation` is `'upgrade'`, the checks' byte figures pass, and the upgrade's target `/docs/a` read `page:a`
+- **WHEN** `upgradeBudgetKb` is 30 and `/`'s first upgrade fetches 26 KB of app JS
 - **THEN** check 3 passes
 
 #### Scenario: Document navigation

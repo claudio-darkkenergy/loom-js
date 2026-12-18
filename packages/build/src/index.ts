@@ -53,8 +53,14 @@ export {
     toIslandShell
 } from './islands';
 export type { HydrationSelection } from './islands';
-export { readIslandsFiles } from './islands-files';
-export type { IslandsFiles } from './islands-files';
+export { decideHydration, describeDecision } from './hydration-decision';
+export type {
+    DecisionRoute,
+    HydrationCheck,
+    HydrationDecision
+} from './hydration-decision';
+export { readBuildFiles, readIslandsFiles } from './islands-files';
+export type { BuildFiles, IslandsFiles } from './islands-files';
 export { createBuildOptions } from './esbuild-options';
 export { createHandler, secretNameOf } from './handler-runtime';
 export type { HandlerOptions, ServerHandler } from './handler-runtime';

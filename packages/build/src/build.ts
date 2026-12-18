@@ -24,8 +24,9 @@ const bundleClient = async (config: ResolvedConfig, islandsEntry?: string) => {
  * shells, then — when `prerender` is configured — runs the full prerender
  * phase in production, or only `setup` and `artifacts` in development. When
  * the probe finds island routes, the client is rebuilt with an islands entry
- * for exactly those components and the routes render again; a build with no
- * island routes is never rebuilt.
+ * for exactly those components and the routes render again; when the `auto`
+ * hydration decision rejects them, it is rebuilt once more without them. A
+ * build with no island routes is never rebuilt.
  */
 export const build = async (config: ResolvedConfig) => {
     await bundleClient(config);
@@ -36,20 +37,23 @@ export const build = async (config: ResolvedConfig) => {
 
     if (config.mode === 'production') {
         await prerender(config, {
-            rebuildWithIslands: buildsIslands(config)
+            rebuild: buildsIslands(config)
                 ? (sources) =>
                       bundleClient(
                           config,
-                          islandsEntrySource(
-                              sources,
-                              config.root,
-                              config.render.hydrate.setup &&
-                                  path.resolve(
-                                      config.root,
-                                      config.render.hydrate.setup
-                                  ),
-                              config.render.hydrate.navigation === 'upgrade'
-                          )
+                          sources.length
+                              ? islandsEntrySource(
+                                    sources,
+                                    config.root,
+                                    config.render.hydrate.setup &&
+                                        path.resolve(
+                                            config.root,
+                                            config.render.hydrate.setup
+                                        ),
+                                    config.render.hydrate.navigation ===
+                                        'upgrade'
+                                )
+                              : undefined
                       )
                 : undefined
         });

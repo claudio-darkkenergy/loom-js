@@ -121,10 +121,6 @@ export default defineConfig<LoomPrerenderBundle>({
             ].join('\n'),
         title: sectionTitle
     },
-    // Islands cut boot JS on `/` and `/benchmarks`, but docs topics load more
-    // (finer shared chunks) and the first click from `/` is slower than a
-    // document load either way. The app keeps SPA routing.
-    render: { hydrate: { mode: 'app' } },
     prerender: {
         artifacts: async ({ bundle, outDir }) => {
             const listedSections = await bundle.listDocsSections();

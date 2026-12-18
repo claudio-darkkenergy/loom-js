@@ -7,6 +7,7 @@ import type {
     ResolvedConfig,
     StitchMode
 } from './config';
+import type { HydrationDecision } from './hydration-decision';
 import type {
     RenderedHole,
     RenderedHydration,
@@ -44,6 +45,8 @@ export interface RenderManifest {
     build: string;
     /** The content source names the bundle exports. */
     changeSources: string[];
+    /** The `auto` hydration decision, when the build made one. */
+    hydrate?: HydrationDecision;
     /** The syntax shells' include markers are written in. */
     stitch: StitchMode;
     patterns: Record<string, ManifestPattern>;
@@ -57,15 +60,18 @@ export interface RenderManifest {
  * @param config The resolved config.
  * @param changeSources The bundle's content source names.
  * @param shellOf Resolves the shell route of a path.
+ * @param decision The build's `auto` hydration decision, if any.
  */
 export const createManifest = (
     rendered: RenderedRoute[],
     config: ResolvedConfig,
     changeSources: string[],
-    shellOf: (route: string) => string
+    shellOf: (route: string) => string,
+    decision?: HydrationDecision
 ): RenderManifest => ({
     build: randomUUID().slice(0, 8),
     changeSources,
+    ...(decision ? { hydrate: decision } : {}),
     stitch: config.render.stitch,
     patterns: Object.fromEntries(
         Object.entries(config.render.routes).map(([pattern, mode]) => {

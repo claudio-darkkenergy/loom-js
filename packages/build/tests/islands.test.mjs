@@ -13,11 +13,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const {
     build,
+    decideHydration,
+    describeDecision,
     exportedComponentsOf,
     injectComponentNames,
     loadConfig,
     outputClosure,
+    prerender,
     pruneAppScripts,
+    readBuildFiles,
     readIslandsFiles,
     resolveConfig,
     selectHydration,
@@ -40,20 +44,38 @@ const resolveIslandsApp = async (outDir, overrides = {}) => {
     );
 };
 
-const captureBuild = async (overrides = {}) => {
-    const outDir = await tempOutDir();
+const captureReport = async (run) => {
     const report = [];
     const info = console.info;
 
     console.info = (line) => report.push(String(line));
 
     try {
-        await build(await resolveIslandsApp(outDir, overrides));
+        await run();
     } finally {
         console.info = info;
     }
 
+    return report;
+};
+
+const captureBuild = async (overrides = {}) => {
+    const outDir = await tempOutDir();
+    const config = await resolveIslandsApp(outDir, overrides);
+    const report = await captureReport(() => build(config));
+
     return { outDir, report };
+};
+
+// The fixture's pins, for tests that replace its `render` config.
+const pinnedIslands = {
+    routes: {
+        '/': 'islands',
+        '/docs/*': 'islands',
+        '/legal': 'islands',
+        '/search': 'islands'
+    },
+    setup: './src/setup.ts'
 };
 
 let built;
@@ -205,6 +227,15 @@ describe('app boot files per route', () => {
             'static/js/spa.js'
         ]);
         assert.equal(islandsFiles.appRouteOf('/legal'), undefined);
+        // A page loads what its HTML scripts, imported by the app or not.
+        assert.deepEqual(
+            (
+                await islandsFiles.pageOf(
+                    '<script defer src="/docs-H2.js" type="module"></script><script defer src="/pages-H1.js" type="module"></script>'
+                )
+            ).sort(),
+            ['chunk-home.js', 'docs-H2.js', 'pages-H1.js']
+        );
         // An app shell keeps its section's page chunk tags.
         assert.equal(
             pruneAppScripts(
@@ -362,7 +393,7 @@ describe('production build with islands', () => {
     it('leaves island pages on document navigation with navigation document', async () => {
         const { outDir } = await captureBuild({
             render: {
-                hydrate: { navigation: 'document', setup: './src/setup.ts' }
+                hydrate: { ...pinnedIslands, navigation: 'document' }
             }
         });
 
@@ -515,7 +546,10 @@ describe('production build with islands', () => {
 
     it('renders reactive island routes through the handler', async () => {
         const { outDir } = await captureBuild({
-            render: { routes: { '/docs/*': 'reactive' } }
+            render: {
+                hydrate: pinnedIslands,
+                routes: { '/docs/*': 'reactive' }
+            }
         });
         const handler = (
             await import(
@@ -549,6 +583,204 @@ describe('production build with islands', () => {
         assert.equal(await readIslandsFiles(outDir), undefined);
         assert.ok(!report.some((line) => line.includes('rebuilding')));
         assert.match(await read(outDir, 'app/index.html'), /spa\.js/);
+    });
+});
+
+describe('hydration decision', () => {
+    const KB = 1024;
+    const budget = { navigation: 'upgrade', upgradeBudgetKb: 20 };
+    const islandRoute = {
+        baseline: 42 * KB,
+        boot: 30 * KB,
+        mode: 'islands',
+        route: '/',
+        source: 'auto',
+        upgrade: 12 * KB
+    };
+    const appRoute = {
+        baseline: 50 * KB,
+        boot: 50 * KB,
+        mode: 'app',
+        route: '/docs',
+        source: 'auto'
+    };
+    const failedOf = (decision) =>
+        decision.checks
+            .filter(({ passed }) => !passed)
+            .map(({ name, route }) => [name, route]);
+
+    it('keeps islands when every check holds', () => {
+        const decision = decideHydration([islandRoute, appRoute], budget);
+
+        assert.equal(decision.mode, 'islands');
+        assert.deepEqual(failedOf(decision), []);
+    });
+
+    it('rejects islands that load no less than the app page', () => {
+        const heavy = { ...islandRoute, boot: 42 * KB, route: '/heavy' };
+        const decision = decideHydration([islandRoute, heavy], budget);
+
+        assert.equal(decision.mode, 'app');
+        assert.deepEqual(failedOf(decision), [['island-routes', '/heavy']]);
+    });
+
+    it('rejects any growth on an app route, naming the worst', () => {
+        const decision = decideHydration(
+            [
+                islandRoute,
+                { ...appRoute, boot: 50 * KB + 1 },
+                { ...appRoute, boot: 51 * KB, route: '/app' }
+            ],
+            budget
+        );
+
+        assert.deepEqual(failedOf(decision), [['app-routes', '/app']]);
+        assert.match(describeDecision(decision), /\/app 50\.0 KB → 51\.0 KB/);
+    });
+
+    it('holds the first upgrade to the budget, inclusive', () => {
+        const at = (kilobytes) => [{ ...islandRoute, upgrade: kilobytes * KB }];
+        const over = decideHydration(at(26), budget);
+
+        assert.equal(decideHydration(at(20), budget).mode, 'islands');
+        assert.deepEqual(failedOf(over), [['upgrade', '/']]);
+        assert.match(describeDecision(over), /26\.0 KB.*over the 20\.0 KB/);
+        assert.equal(
+            decideHydration(at(26), { ...budget, upgradeBudgetKb: 30 }).mode,
+            'islands'
+        );
+        assert.equal(
+            decideHydration(at(26), { ...budget, navigation: 'document' }).mode,
+            'islands'
+        );
+    });
+
+    it('covers only the routes auto chose', () => {
+        const pinned = {
+            ...islandRoute,
+            boot: 60 * KB,
+            source: 'explicit',
+            upgrade: 40 * KB
+        };
+
+        assert.equal(decideHydration([pinned, appRoute], budget), undefined);
+        assert.equal(
+            decideHydration([pinned, { ...islandRoute, route: '/b' }], budget)
+                .mode,
+            'islands'
+        );
+    });
+
+    it('rejects an invalid upgrade budget', () => {
+        for (const upgradeBudgetKb of [-5, Number.NaN, '20']) {
+            assert.throws(
+                () => validateRenderOptions({ hydrate: { upgradeBudgetKb } }),
+                /upgradeBudgetKb/
+            );
+        }
+    });
+
+    const unpinned = { hydrate: { setup: './src/setup.ts' } };
+    const manifestOf = async (outDir) =>
+        JSON.parse(await read(outDir, 'server/manifest.json'));
+
+    it('rebuilds without islands when a check fails, and a re-run agrees', async () => {
+        const { outDir, report } = await captureBuild({ render: unpinned });
+        const { hydrate, routes } = await manifestOf(outDir);
+        const check = hydrate.checks.find(({ name }) => name === 'app-routes');
+        const files = await readBuildFiles(outDir);
+
+        assert.equal(hydrate.mode, 'app');
+        assert.equal(check.passed, false);
+        assert.equal(check.route, '/app');
+        assert.ok(check.figures.after > check.figures.before);
+        // The baseline is what the fallback build's page loads.
+        assert.equal(
+            check.figures.before,
+            files.gzipSize(
+                await files.pageOf(await read(outDir, 'app/index.html'))
+            )
+        );
+        assert.equal(await readIslandsFiles(outDir), undefined);
+
+        for (const [route, { hydrate: routeHydrate }] of Object.entries(
+            routes
+        )) {
+            const html = await read(outDir, path.join(route, 'index.html'));
+
+            assert.equal(routeHydrate.mode, 'app', route);
+            assert.match(html, /src="\/static\/js\/spa\.js"/, route);
+            assert.doesNotMatch(html, /islands\.js|__APP_ENTRY__/, route);
+        }
+
+        const assertReport = (lines) => {
+            assert.equal(
+                lines.filter((line) => line.startsWith('> /docs/a →')).length,
+                1
+            );
+            assert.match(
+                lines.find((line) => line.startsWith('> /docs/a →')),
+                /hydrate: app \(islands rejected/
+            );
+            assert.match(
+                lines.find((line) => line.startsWith('> hydrate:')),
+                /hydrate: app .*\/app [\d.]+ KB → [\d.]+ KB/
+            );
+        };
+
+        assertReport(report);
+
+        const config = await resolveIslandsApp(outDir, { render: unpinned });
+        const rerun = await captureReport(() => prerender(config));
+
+        assertReport(rerun);
+        assert.ok(!rerun.some((line) => line.includes('no islands entry')));
+        assert.deepEqual((await manifestOf(outDir)).hydrate, hydrate);
+    });
+
+    it('keeps a pinned route’s islands through a rejection', async () => {
+        const { outDir } = await captureBuild({
+            render: {
+                hydrate: {
+                    routes: { '/docs/*': 'islands' },
+                    setup: './src/setup.ts'
+                }
+            }
+        });
+        const { hydrate, routes } = await manifestOf(outDir);
+        const files = await readIslandsFiles(outDir);
+
+        assert.equal(hydrate.mode, 'app');
+        assert.equal(routes['/docs/a'].hydrate.mode, 'islands');
+        assert.equal(routes['/search'].hydrate.mode, 'app');
+        assert.ok(
+            files.chunksOf('src/components/ThemeToggle.ts#ThemeToggle').length
+        );
+        assert.deepEqual(
+            files.chunksOf('src/components/Filters.ts#FilterLayout'),
+            []
+        );
+    });
+
+    it('keeps islands that pay off, without another rebuild', async () => {
+        const { outDir, report } = await captureBuild({
+            prerender: {
+                entry: './src/prerender.entry.ts',
+                routes: () => ['/', '/docs/a', '/search', '/legal']
+            },
+            render: unpinned
+        });
+        const { hydrate, routes } = await manifestOf(outDir);
+
+        assert.equal(hydrate.mode, 'islands');
+        assert.ok(hydrate.checks.every(({ passed }) => passed));
+        assert.equal(routes['/docs/a'].hydrate.mode, 'islands');
+        assert.ok(await readIslandsFiles(outDir));
+        assert.equal(
+            report.filter((line) => line.includes('rebuilding')).length,
+            1
+        );
+        assert.ok(report.some((line) => line.startsWith('> hydrate: islands')));
     });
 });
 

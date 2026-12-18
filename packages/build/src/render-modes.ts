@@ -63,6 +63,18 @@ export const validateRenderOptions = (
         );
     }
 
+    const upgradeBudgetKb = hydrate.upgradeBudgetKb ?? 20;
+
+    if (
+        typeof upgradeBudgetKb !== 'number' ||
+        !Number.isFinite(upgradeBudgetKb) ||
+        upgradeBudgetKb < 0
+    ) {
+        throw new Error(
+            `[loom] render.hydrate.upgradeBudgetKb must be a number of KB, 0 or more; got ${JSON.stringify(upgradeBudgetKb)}.`
+        );
+    }
+
     for (const [pattern, routeMode] of Object.entries(hydrate.routes ?? {})) {
         if (routeMode !== 'app' && routeMode !== 'islands') {
             throw new Error(
@@ -102,7 +114,8 @@ export const validateRenderOptions = (
             mode: hydrateMode,
             navigation,
             routes: hydrate.routes ?? {},
-            setup: hydrate.setup
+            setup: hydrate.setup,
+            upgradeBudgetKb
         },
         mode,
         routes,

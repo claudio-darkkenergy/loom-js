@@ -203,14 +203,17 @@ With those changes, the build found islands:
 
 ### When islands pay off
 
-The same report line shows what islands save on the home page: 34.9 KB of boot JS against 41.9 KB for the app entry plus the home page's chunk, counting every script the page loads. Main-thread script time drops from 36 ms to 12 ms with the CPU throttled 4×, and `/benchmarks` shows the same pattern. This site still hydrates as `app`, for two reasons:
+Islands pay off when a page is large and mostly static, and its interactive parts are small next to the whole app: a few widgets on a long article, a marketing page with a signup form. They save little when every island needs most of the runtime anyway, or when the page's cost is layout and paint rather than script.
 
-- **Docs topics get heavier.** They stay `app` either way, but in an islands build they load 55.9 KB instead of 54.9 KB. The pages share finer chunks with the islands, and the extra imports between them add up.
-- **Navigation doesn't beat a document load.** Clicking "Get started" on the home page reaches the topic in 1094 ms after an upgrade, about the same as the 1109 ms of an SPA navigation. Both mostly wait on the topic's data, while a document load of the same topic shows its prerendered content in about 170 ms.
+You don't have to work this out by hand. When `loom build` finds islands, it compares the islands build with an app-only build and keeps the islands only if they pay off: island pages load less JS, app pages load no more than before, and the first navigation doesn't have to fetch too much of the app. [The islands decision](/docs/build-tool#the-islands-decision) covers each check.
 
-So the site sets `render: { hydrate: { mode: 'app' } }` and keeps the islands-ready shell for later.
+This site is an example of islands being turned down. They cut the home page's boot JS from 41.9 KB to 34.9 KB, but the docs topics, which hydrate as `app` either way, get heavier. They share finer chunks with the islands, and the extra imports between them add up. So the build hydrates every page as `app` and says why:
 
-Islands pay off when a page is large and mostly static, and its interactive parts are small next to the whole app: a few widgets on a long article, a marketing page with a signup form. They save little when every island needs most of the runtime anyway, or when the page's cost is layout and paint rather than script. Build both ways and compare the report's boot JS line before you decide.
+```text
+> hydrate: app (auto: app routes load more JS in an islands build: /docs/getting-started 44.7 KB → 45.7 KB; 1 of 3 checks failed)
+```
+
+If you want the islands anyway, pin them with `render.hydrate.routes`.
 
 ### Limitations
 

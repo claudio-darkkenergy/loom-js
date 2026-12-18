@@ -309,7 +309,7 @@ are directives, stripped by the renderer (`apps/loom/src/app/components/content/
   `src/render-modes.ts` (selection), `src/manifest.ts`, `src/cache-tags.ts`,
   `src/handler-runtime.ts` (handler, changes and fragment endpoints), `src/holes.ts` (fragment
   URLs, classes, stitch syntax), `src/islands.ts` (hydration selection, island shells, document
-  routes), `src/islands-entry.ts`, `src/islands-files.ts`, `src/devtools-plugin.ts` (names and
+  routes), `src/islands-entry.ts`, `src/islands-files.ts`, `src/hydration-decision.ts` (the `auto` islands checks), `src/devtools-plugin.ts` (names and
   source keys), `src/source-plugin.ts`, `src/templates-stage.ts` (precompiled templates),
   `src/server-handler.ts`, `src/serve.ts`;
   `packages/esbuild-plugin-html-split/src/types.ts`, `src/route-css.ts` (`routeScopeOf`);

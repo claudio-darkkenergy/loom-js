@@ -2,6 +2,25 @@
 
 ## MODIFIED Requirements
 
+### Requirement: The hydrate config
+
+The config SHALL accept `render.hydrate: { mode?, navigation?, routes?, setup?, upgradeBudgetKb? }`. `mode` SHALL be `'auto'` (default), `'app'` or `'islands'`. `navigation` SHALL be `'upgrade'` (default) or `'document'`. `routes` SHALL map path patterns to `'app'` or `'islands'`, with the same pattern rules as `render.routes`. `setup` SHALL name a module the islands entry imports before hydrating. `upgradeBudgetKb` SHALL be a number of gzip KB, 0 or more, defaulting to 20. An unknown mode or navigation, or an invalid budget, SHALL fail the build naming it before any route renders.
+
+#### Scenario: Pinned route
+
+- **WHEN** `render.hydrate.routes` sets `'/docs/*': 'app'`
+- **THEN** every `/docs/*` route hydrates the whole app whatever its probe found
+
+#### Scenario: Unknown navigation
+
+- **WHEN** `render.hydrate.navigation` is `'prefetch'`
+- **THEN** the build fails naming `navigation` and `'prefetch'` before any route renders
+
+#### Scenario: Invalid upgrade budget
+
+- **WHEN** `render.hydrate.upgradeBudgetKb` is `-5`
+- **THEN** the build fails naming `upgradeBudgetKb` before any route renders
+
 ### Requirement: Hydration mode follows the probe
 
 Each enumerated route that is rendered (static, reactive or server) SHALL be probed with `islands: true`. Under `auto`, the probe SHALL propose `islands` for a route whose root isn't interactive and `app` otherwise, and the build's hydration decision SHALL confirm or reject the proposed islands. A route with no islands and no interactive root SHALL ship no JS when its islands are kept. An explicit `islands` route whose root is interactive SHALL fail the build, naming the route, the root's signals and the component. Unenumerated paths and `client` routes SHALL hydrate as `app`.
