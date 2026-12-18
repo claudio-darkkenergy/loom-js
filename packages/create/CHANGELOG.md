@@ -1,5 +1,11 @@
 # @loom-js/create
 
+## 0.1.9
+
+### Patch Changes
+
+- ae898db: Scaffolds target `@loom-js/build` 0.11, whose `auto` hydration keeps islands only when they pay off.
+
 ## 0.1.8
 
 ### Patch Changes
