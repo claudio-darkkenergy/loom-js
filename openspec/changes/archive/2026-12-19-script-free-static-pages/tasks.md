@@ -28,4 +28,4 @@
 
 - [x] 5.1 `test-ci` for build, create and loom; type-checks; `pnpm build`; `format:check`; `openspec validate --strict`.
 - [x] 5.2 Compare the docs app's output with a build from before the change: no difference outside the manifest's build id.
-- [ ] 5.3 After the code is on main, push and publish the `build-tool` and `hydration` topics.
+- [x] 5.3 After the code is on main, push and publish the `build-tool` and `hydration` topics.
