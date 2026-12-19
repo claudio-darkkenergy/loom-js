@@ -400,7 +400,7 @@ A route hydrates one of two ways:
 - `app` - The whole app boots with [`hydrate`](/docs/hydration), as every route did before islands.
 - `islands` - Only the interactive subtrees boot, with [`hydrateIslands`](/docs/hydration#islands). Markup outside them ships no JS.
 
-By default the build chooses per route. It probes each rendered route with `{ islands: true }`, and the route can hydrate as `islands` unless its root instance is interactive. The build then keeps those islands only if they [pay off](#the-islands-decision). A route with no islands and a static root ships no JS at all. Paths no route enumerates, and `client` routes, always hydrate as `app`.
+By default the build chooses per route. It probes each rendered route with `{ islands: true }`, and the route can hydrate as `islands` unless its root instance is interactive. The build then keeps those islands only if they [pay off](#the-islands-decision). A route with no islands and a static root ships no JS at all, whatever that decision is. The exception is a page whose [holes](#holes-and-fragments) the browser stitches: something has to fetch them, so it hydrates as `app`. With `render.stitch` set to `'ssi'` or `'esi'`, the host fills the holes and the page ships no JS. Paths no route enumerates, and `client` routes, always hydrate as `app`.
 
 ```ts
 export default defineConfig({
@@ -416,13 +416,15 @@ export default defineConfig({
 });
 ```
 
-An explicit `islands` route whose root is interactive fails the build, naming the route, the root's signals and its component. An explicit `app` route always hydrates whole.
+A page that ships no JS doesn't run your app entry either, so analytics or error reporting started there won't cover it. Set the route to `app` if you need them: `routes: { '/legal': 'app' }`.
 
-When the probe finds island routes, the build rebuilds the client with one islands entry, `static/js/islands.js`, and renders the routes again, so island chunks share the app's chunks and css-module names. Its registry has a lazy importer for each component the probes found as an island, so a page loads only its own islands' chunks. A build with no island routes is never rebuilt, and its output is what it would be without islands. `setup` and the route renders run twice for an app with islands; `artifacts` runs once. Island chunks are lazy chunks: never script-tagged, with their CSS in the entry stylesheet. `setup` names a module the entry imports first, for boot side effects your app entry runs (configuring core, starting analytics), since island routes don't run the app entry.
+An explicit `islands` route whose root is interactive fails the build, naming the route, the root's signals and its component. So does one with no islands and browser-stitched holes. An explicit `app` route always hydrates whole.
 
-An island route's shell scripts the islands entry instead of the app entry, links the same stylesheets, and its state script carries only the resources its islands read. Every shell also lists the build's document routes (every island route, and every `server` route and pattern) in `window.__DOCUMENT_ROUTES__`. Pass that to `createRoutes({ documentRoutes })`, so an SPA page loads those as documents instead of client-rendering a page the build hydrates as islands.
+When the probe finds routes with islands, the build rebuilds the client with one islands entry, `static/js/islands.js`, and renders the routes again, so island chunks share the app's chunks and css-module names. Its registry has a lazy importer for each component the probes found as an island, so a page loads only its own islands' chunks. A build where no route has islands is never rebuilt, and has no islands entry. `setup` and the route renders run twice for an app with islands; `artifacts` runs once. Island chunks are lazy chunks: never script-tagged, with their CSS in the entry stylesheet. `setup` names a module the entry imports first, for boot side effects your app entry runs (configuring core, starting analytics), since island routes don't run the app entry.
 
-With `navigation: 'upgrade'` (the default), island shells also carry the app entry's URL in `window.__APP_ENTRY__`, and the islands entry passes it to [`hydrateIslands`](/docs/hydration#hydrateislands) as `upgrade`, so the first in-app navigation from an island page loads the app instead of a document. `navigation: 'document'` leaves it out.
+The shell of a route with islands scripts the islands entry instead of the app entry, links the same stylesheets, and its state script carries only the resources its islands read. Every shell also lists the build's document routes (every island route, and every `server` route and pattern) in `window.__DOCUMENT_ROUTES__`. Pass that to `createRoutes({ documentRoutes })`, so an SPA page loads those as documents instead of client-rendering a page the build hydrates as islands.
+
+With `navigation: 'upgrade'` (the default), a build with islands also writes the app entry's URL into every shell, as `window.__APP_ENTRY__`, and the islands entry passes it to [`hydrateIslands`](/docs/hydration#hydrateislands) as `upgrade`, so the first in-app navigation from an island page loads the app instead of a document. `navigation: 'document'` leaves it out.
 
 #### The islands decision
 
@@ -432,7 +434,7 @@ Islands can cost more than they save, so under `mode: 'auto'` the build measures
 - **App routes load no more JS** than they did without islands. Splitting out islands can break shared code into more chunks, which every app route then loads.
 - **The first upgrade fits a budget.** With `navigation: 'upgrade'`, the first in-app navigation from an island page fetches the app JS that page didn't load. Hovering or touching a link starts that fetch, so the check asks whether it can finish before the click: at most `render.hydrate.upgradeBudgetKb`, 20 KB by default, about what slow 4G loads in that time. With `navigation: 'document'` this check always passes.
 
-If any check fails, every route the build chose islands for hydrates as `app`, and the client is rebuilt without them. That includes pages with nothing interactive, which load the app again. One line after the routes gives the decision, with the route that failed by the most:
+If any check fails, every route the build found islands on hydrates as `app`, and the client is rebuilt without them. Pages with nothing interactive aren't part of the decision, and still ship no JS. One line after the routes gives the decision, with the route that failed by the most:
 
 ```text
 > hydrate: app (auto: app routes load more JS in an islands build: /app 24.5 KB → 25.8 KB; 1 of 3 checks failed)

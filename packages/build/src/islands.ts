@@ -1,7 +1,12 @@
 // Islands on the build side: hydration-mode selection, island-route shells,
 // document routes and trimmed state. Pure, so the server handler bundles the
 // same rules.
-import type { HydrationMode, PrerenderOutput, ResolvedConfig } from './config';
+import type {
+    HydrationMode,
+    PrerenderOutput,
+    ResolvedConfig,
+    StitchMode
+} from './config';
 import { matchRule } from './render-modes';
 
 /** The islands entry's output name. */
@@ -24,14 +29,20 @@ export interface HydrationSelection {
 }
 
 /**
- * Selects a rendered route's hydration mode from its probe. An explicit
- * `islands` route whose root is interactive fails, naming the route, the
- * root's signals and the component.
+ * Selects a rendered route's hydration mode from its probe. `islands` with
+ * none to hydrate ships no script, so holes the browser stitches need `app`.
+ * An explicit `islands` route that can't hydrate that way fails, naming the
+ * route and why.
+ * @param output The probe, with the holes the page is written with.
+ * @param stitch How the page's holes are filled.
  */
 export const selectHydration = (
     route: string,
-    output: Pick<PrerenderOutput, 'interactiveRoot' | 'islands'>,
-    hydrate: ResolvedConfig['render']['hydrate']
+    output: Pick<PrerenderOutput, 'interactiveRoot' | 'islands'> & {
+        holes?: { id: string }[];
+    },
+    hydrate: ResolvedConfig['render']['hydrate'],
+    stitch: StitchMode = 'client'
 ): HydrationSelection => {
     const rule = matchRule(route, hydrate.routes);
     const explicit =
@@ -70,6 +81,22 @@ export const selectHydration = (
         return {
             mode: 'app',
             reason: `root ${component}: ${signals.join(', ')}`,
+            source: 'auto'
+        };
+    }
+
+    const holeCount = output.holes?.length ?? 0;
+
+    if (holeCount && !output.islands.length && stitch === 'client') {
+        if (explicit) {
+            throw new Error(
+                `[loom] ${route} is set to hydrate as islands (${reasonOfExplicit}), but it has no islands, so nothing would stitch its ${holeCount} hole(s) in the browser. Set the route to 'app' in \`render.hydrate.routes\`, set \`render.stitch\` to 'ssi' or 'esi', or give the page an island.`
+            );
+        }
+
+        return {
+            mode: 'app',
+            reason: `${holeCount} hole(s) stitched in the browser`,
             source: 'auto'
         };
     }

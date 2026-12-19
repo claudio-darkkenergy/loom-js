@@ -179,6 +179,40 @@ describe('hydration selection', () => {
         );
     });
 
+    it('hydrates client-stitched hole pages as the app, unless they have islands', () => {
+        const holes = [{ id: 'AccountMenu-0' }];
+        const selected = (output, stitch) =>
+            selectHydration('/list', { holes, ...output }, auto, stitch);
+
+        assert.equal(selected({ islands: [] }, 'client').mode, 'app');
+        assert.match(
+            selected({ islands: [] }, 'client').reason,
+            /1 hole\(s\) stitched in the browser/
+        );
+        assert.equal(selected({ islands }, 'client').mode, 'islands');
+
+        for (const stitch of ['ssi', 'esi']) {
+            assert.equal(selected({ islands: [] }, stitch).mode, 'islands');
+        }
+    });
+
+    it('fails an explicit islands route with only client-stitched holes', () => {
+        const hydrate = validateRenderOptions({
+            hydrate: { routes: { '/list': 'islands' } }
+        }).hydrate;
+
+        assert.throws(
+            () =>
+                selectHydration(
+                    '/list',
+                    { holes: [{ id: 'AccountMenu-0' }], islands: [] },
+                    hydrate,
+                    'client'
+                ),
+            /\/list .*rule \/list.*'app'.*render\.stitch/
+        );
+    });
+
     it('writes an island shell without the app scripts', () => {
         const shell =
             '<head>\n    <link href="/a.css" rel="stylesheet" />\n    <script defer src="/static/js/spa.js" type="module"></script>\n</head>';
@@ -592,14 +626,24 @@ describe('hydration decision', () => {
     const islandRoute = {
         baseline: 42 * KB,
         boot: 30 * KB,
+        hasIslands: true,
         mode: 'islands',
         route: '/',
         source: 'auto',
         upgrade: 12 * KB
     };
+    const scriptFree = {
+        baseline: 42 * KB,
+        boot: 0,
+        hasIslands: false,
+        mode: 'islands',
+        route: '/legal',
+        source: 'auto'
+    };
     const appRoute = {
         baseline: 50 * KB,
         boot: 50 * KB,
+        hasIslands: false,
         mode: 'app',
         route: '/docs',
         source: 'auto'
@@ -671,6 +715,21 @@ describe('hydration decision', () => {
         );
     });
 
+    it('leaves script-free routes out', () => {
+        const heavier = { ...appRoute, boot: 51 * KB };
+        const decision = decideHydration([islandRoute, scriptFree], budget);
+
+        assert.equal(decision.checks[0].route, '/');
+        assert.equal(decideHydration([scriptFree, heavier], budget), undefined);
+        assert.equal(
+            decideHydration(
+                [scriptFree, heavier, { ...islandRoute, source: 'explicit' }],
+                budget
+            ),
+            undefined
+        );
+    });
+
     it('rejects an invalid upgrade budget', () => {
         for (const upgradeBudgetKb of [-5, Number.NaN, '20']) {
             assert.throws(
@@ -680,6 +739,8 @@ describe('hydration decision', () => {
         }
     });
 
+    // The fixture's pages with nothing interactive.
+    const scriptFreeRoutes = ['/', '/legal'];
     const unpinned = { hydrate: { setup: './src/setup.ts' } };
     const manifestOf = async (outDir) =>
         JSON.parse(await read(outDir, 'server/manifest.json'));
@@ -708,10 +769,21 @@ describe('hydration decision', () => {
         )) {
             const html = await read(outDir, path.join(route, 'index.html'));
 
-            assert.equal(routeHydrate.mode, 'app', route);
-            assert.match(html, /src="\/static\/js\/spa\.js"/, route);
             assert.doesNotMatch(html, /islands\.js|__APP_ENTRY__/, route);
+
+            if (scriptFreeRoutes.includes(route)) {
+                assert.equal(routeHydrate.mode, 'islands', route);
+                assert.doesNotMatch(html, /type="module"/, route);
+            } else {
+                assert.equal(routeHydrate.mode, 'app', route);
+                assert.match(html, /src="\/static\/js\/spa\.js"/, route);
+            }
         }
+
+        assert.match(
+            await read(outDir, 'app/index.html'),
+            /__DOCUMENT_ROUTES__ = \["\/","\/legal"\]/
+        );
 
         const assertReport = (lines) => {
             assert.equal(
@@ -721,6 +793,10 @@ describe('hydration decision', () => {
             assert.match(
                 lines.find((line) => line.startsWith('> /docs/a →')),
                 /hydrate: app \(islands rejected/
+            );
+            assert.match(
+                lines.find((line) => line.startsWith('> /legal →')),
+                /hydrate: islands \(nothing interactive\), no JS/
             );
             assert.match(
                 lines.find((line) => line.startsWith('> hydrate:')),
@@ -736,6 +812,70 @@ describe('hydration decision', () => {
         assertReport(rerun);
         assert.ok(!rerun.some((line) => line.includes('no islands entry')));
         assert.deepEqual((await manifestOf(outDir)).hydrate, hydrate);
+
+        for (const route of scriptFreeRoutes) {
+            assert.doesNotMatch(
+                await read(outDir, path.join(route, 'index.html')),
+                /type="module"/,
+                route
+            );
+        }
+    });
+
+    it('keeps static pages script-free when the build found no islands', async () => {
+        const overrides = {
+            prerender: {
+                entry: './src/prerender.entry.ts',
+                routes: () => ['/legal', '/app']
+            },
+            render: unpinned
+        };
+        const { outDir } = await captureBuild(overrides);
+        const assertPages = async () => {
+            const legal = await read(outDir, 'legal/index.html');
+            const app = await read(outDir, 'app/index.html');
+
+            assert.match(legal, /Terms apply/);
+            assert.doesNotMatch(legal, /type="module"|__APP_ENTRY__/);
+            assert.match(app, /spa\.js/);
+        };
+
+        await assertPages();
+
+        const config = await resolveIslandsApp(outDir, overrides);
+        const rerun = await captureReport(() => prerender(config));
+
+        await assertPages();
+        assert.ok(
+            rerun.some((line) =>
+                /^> \/legal →.*\(nothing interactive\), no JS/.test(line)
+            )
+        );
+    });
+
+    it('makes no decision when only static pages are left to decide', async () => {
+        const { outDir, report } = await captureBuild({
+            prerender: {
+                entry: './src/prerender.entry.ts',
+                routes: () => ['/docs/a', '/legal', '/app']
+            },
+            render: {
+                hydrate: {
+                    routes: { '/docs/*': 'islands' },
+                    setup: './src/setup.ts'
+                }
+            }
+        });
+
+        assert.equal((await manifestOf(outDir)).hydrate, undefined);
+        assert.equal(
+            report.filter((line) => line.includes('rebuilding')).length,
+            1
+        );
+        assert.doesNotMatch(
+            await read(outDir, 'legal/index.html'),
+            /type="module"/
+        );
     });
 
     it('keeps a pinned route’s islands through a rejection', async () => {

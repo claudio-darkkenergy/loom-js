@@ -8,6 +8,8 @@ export interface DecisionRoute {
     route: string;
     mode: HydrationMode;
     source: 'auto' | 'explicit';
+    /** Whether the route has islands; an island route without ships no JS. */
+    hasIslands: boolean;
     /** What the route loads at boot in the islands build. */
     boot: number;
     /** What the route's app page loaded in the app-only build. */
@@ -70,14 +72,15 @@ export interface DecisionOptions {
  * Decides whether a build keeps the islands `auto` chose: islands load less
  * JS than their app pages, app routes get no heavier, and with
  * `navigation: 'upgrade'` the app JS a first upgrade fetches fits the budget.
- * @returns `undefined` when `auto` chose no island route.
+ * @returns `undefined` when `auto` chose no route with islands.
  */
 export const decideHydration = (
     routes: DecisionRoute[],
     { navigation, upgradeBudgetKb }: DecisionOptions
 ): HydrationDecision | undefined => {
     const autoIslands = routes.filter(
-        ({ mode, source }) => mode === 'islands' && source === 'auto'
+        ({ hasIslands, mode, source }) =>
+            hasIslands && mode === 'islands' && source === 'auto'
     );
 
     if (!autoIslands.length) {

@@ -2,6 +2,7 @@
 // fragment endpoint, stitch modes and `loom serve` stitching, against the
 // built `dist/` entry and the `tests/fixtures/render-app` fixture.
 import { after, before, describe, it } from 'node:test';
+import puppeteer from 'puppeteer';
 
 import assert from 'node:assert/strict';
 import { access, mkdtemp, readFile } from 'node:fs/promises';
@@ -216,6 +217,31 @@ describe('production build with holes', () => {
             await read(outDir, 'account/index.html'),
             /<esi:include src="\/_loom\/fragment\/private\/AccountMenu-0\/account" onerror="continue"\/><esi:remove><nav>guest<\/nav><\/esi:remove>/
         );
+    });
+
+    it('ships the app where the browser stitches holes, and no script where the host does', async () => {
+        const modesOf = async (outDir) =>
+            JSON.parse(await read(outDir, 'server/manifest.json')).routes;
+        const client = await buildRenderApp();
+        const esi = await buildRenderApp('esi');
+        const clientRoutes = await modesOf(client.outDir);
+
+        assert.equal(clientRoutes['/list'].hydrate.mode, 'app');
+        assert.equal(
+            clientRoutes['/list'].hydrate.reason,
+            '12 hole(s) stitched in the browser'
+        );
+        assert.match(await read(client.outDir, 'list/index.html'), /spa\.js/);
+        assert.equal(
+            (await modesOf(esi.outDir))['/list'].hydrate.mode,
+            'islands'
+        );
+        assert.doesNotMatch(
+            await read(esi.outDir, 'list/index.html'),
+            /type="module"/
+        );
+        // A server route renders whole, so its page has nothing to stitch.
+        assert.equal(clientRoutes['/locale'].hydrate.mode, 'islands');
     });
 
     it('accepts an explicit static route whose visit reads are all in holes', async () => {
@@ -446,5 +472,37 @@ describe('loom serve with holes', () => {
         assert.ok(!cached.includes(shared('/docs/b')));
         assert.ok(cached.includes('/docs/a'));
         assert.ok(cached.includes('/docs/b'));
+    });
+});
+
+describe('client-stitched holes in a browser', () => {
+    let browser;
+    let server;
+
+    before(async () => {
+        const { outDir } = await buildRenderApp();
+
+        server = await serve(await resolveRenderApp(outDir), { port: 0 });
+        browser = await puppeteer.launch();
+    });
+
+    after(async () => {
+        await browser?.close();
+        await server?.stop();
+    });
+
+    it('fills the holes of a page with nothing interactive', async () => {
+        const page = await browser.newPage();
+
+        await page.setExtraHTTPHeaders(signedIn);
+        await page.goto(`http://localhost:${server.port}/account`);
+        await page.waitForFunction(
+            () =>
+                document
+                    .querySelector('nav')
+                    ?.textContent.includes('signed in as abc'),
+            { timeout: 5000 }
+        );
+        await page.close();
     });
 });

@@ -207,7 +207,7 @@ Islands pay off when a page is large and mostly static, and its interactive part
 
 You don't have to work this out by hand. When `loom build` finds islands, it compares the islands build with an app-only build and keeps the islands only if they pay off: island pages load less JS, app pages load no more than before, and the first navigation doesn't have to fetch too much of the app. [The islands decision](/docs/build-tool#the-islands-decision) covers each check.
 
-This site is an example of islands being turned down. They cut the home page's boot JS from 41.9 KB to 34.9 KB, but the docs topics, which hydrate as `app` either way, get heavier. They share finer chunks with the islands, and the extra imports between them add up. So the build hydrates every page as `app` and says why:
+This site is an example of islands being turned down. They cut the home page's boot JS from 41.9 KB to 34.9 KB, but the docs topics, which hydrate as `app` either way, get heavier. They share finer chunks with the islands, and the extra imports between them add up. So the build hydrates every page as `app` (each has something interactive) and says why:
 
 ```text
 > hydrate: app (auto: app routes load more JS in an islands build: /docs/getting-started 44.7 KB → 45.7 KB; 1 of 3 checks failed)
@@ -220,6 +220,7 @@ If you want the islands anyway, pin them with `render.hydrate.routes`.
 - **Islands are found at build time.** Only what the probe render sees gets an importer. An island that first appears on a request-rendered page keeps its served markup and logs a warning. Render it in a probed route, or give it `island: true`, so the build knows it.
 - **The first navigation from an island page loads the app.** A plain same-origin link click, or a `route()` call, pushes the target URL and imports the app entry, which renders the target and swaps it in. The app's code loads after the click (hovering or focusing a link preloads it), so this first navigation can be slower than a document load of a prerendered page. If the app doesn't mount within `maxWait`, the target loads as a document.
 - **Document routes still load documents.** A link to another island route, or to a `server` route, is an ordinary page load, from an island page or an app page. Set `render.hydrate.navigation: 'document'` to make every navigation from an island page a document load.
+- **Pages with nothing interactive run none of your code.** They ship no JS, so anything your app entry starts, such as analytics, doesn't run there. Pin the route to `app` with `render.hydrate.routes` if you need it.
 - **Props must be plain JSON.** A function, an activity, a named-slot value or interactive `children` lifts the boundary to the parent. When lifting reaches the root, the page hydrates whole. Bind handlers inside the island, and keep shared state in a module the islands import rather than in props.
 - **Only exported top-level components can be islands.** The build imports an island by its module and export name. `el()` wrappers, `simple()` components and components declared inside functions can't be, so their interactive content lifts.
 - **An instance that renders nothing is never an island.** It has no range to swap. Give it an element if it needs to hydrate, as the search host above does.

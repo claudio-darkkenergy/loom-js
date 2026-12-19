@@ -309,6 +309,55 @@ const bootJsOf = (
     };
 };
 
+// A route's hydration in this build. The decision and a missing islands entry
+// only concern routes with islands; a route with nothing to hydrate needs no
+// entry.
+const hydrationOf = (
+    route: string,
+    output: PrerenderOutput,
+    { mode, render }: ResolvedConfig,
+    { decision, hasEntry }: { decision?: HydrationDecision; hasEntry: boolean }
+): HydrationSelection => {
+    if (render.hydrate.mode === 'app') {
+        return {
+            mode: 'app',
+            reason: 'render.hydrate.mode',
+            source: 'explicit'
+        };
+    }
+
+    if (mode !== 'production') {
+        return { mode: 'app', reason: 'development', source: 'auto' };
+    }
+
+    const selected = selectHydration(
+        route,
+        output,
+        render.hydrate,
+        render.stitch
+    );
+
+    if (selected.mode === 'app' || !output.islands?.length) {
+        return selected;
+    }
+
+    if (decision?.mode === 'app' && selected.source === 'auto') {
+        return {
+            mode: 'app',
+            reason: 'islands rejected, see the hydrate line',
+            source: 'auto'
+        };
+    }
+
+    return hasEntry
+        ? selected
+        : {
+              mode: 'app',
+              reason: 'the build has no islands entry; run `loom build`',
+              source: 'auto'
+          };
+};
+
 const describeHole = ({ class: holeClass, dependencies, id }: RenderedHole) =>
     `${id} ${holeClass}${dependencies.visit.length ? ` (${dependencies.visit.map(({ name }) => name).join(', ')})` : ''}`;
 
@@ -347,11 +396,12 @@ const hydrateNote = ({
     const app = bootJs
         ? `${kilobytes(bootJs.app)}${bootJs.appPage ? '' : ', entry only: no page chunk found'}`
         : '';
-    const boot = bootJs
-        ? bootJs.route
-            ? `, boot JS ${kilobytes(bootJs.route)} vs app ${app}`
-            : `, no JS (app ${app})`
-        : '';
+    const isScriptFree = mode === 'islands' && !islands.length;
+    const boot = isScriptFree
+        ? `, no JS${bootJs ? ` (app ${app})` : ''}`
+        : bootJs
+          ? `, boot JS ${kilobytes(bootJs.route)} vs app ${app}`
+          : '';
 
     return ` hydrate: ${mode}${listed} (${source === 'auto' ? reason : `explicit: ${reason}`})${boot}`;
 };
@@ -525,36 +575,12 @@ export const renderRoutes = async (
             id: hole.id
         }));
 
-        // Without an islands entry (and no rebuild or decision to explain
-        // it), a route can only hydrate whole.
-        const canIsland =
-            isProduction &&
-            config.render.hydrate.mode !== 'app' &&
-            (!!islandsFiles || planIslands || !!decision);
-        const selected = canIsland
-            ? selectHydration(route, output, config.render.hydrate)
-            : undefined;
-        const hydration = selected
-            ? decision?.mode === 'app' &&
-              selected.mode === 'islands' &&
-              selected.source === 'auto'
-                ? ({
-                      mode: 'app',
-                      reason: 'islands rejected, see the hydrate line',
-                      source: 'auto'
-                  } as const)
-                : selected
-            : ({
-                  mode: 'app',
-                  reason:
-                      isProduction && config.render.hydrate.mode !== 'app'
-                          ? 'the build has no islands entry; run `loom build`'
-                          : config.render.hydrate.mode === 'app'
-                            ? 'render.hydrate.mode'
-                            : 'development',
-                  source:
-                      config.render.hydrate.mode === 'app' ? 'explicit' : 'auto'
-              } as const);
+        const hydration = hydrationOf(
+            route,
+            { ...output, holes: probeHoles },
+            config,
+            { decision, hasEntry: !!islandsFiles || planIslands }
+        );
         const routeIslands =
             hydration.mode === 'islands' ? (output.islands ?? []) : [];
         const hydrate: RenderedHydration = {
@@ -824,6 +850,7 @@ export const prerender = async (
                     return {
                         baseline: baseline.get(route)!,
                         boot,
+                        hasIslands: hydrate.islands.length > 0,
                         mode: hydrate.mode,
                         route,
                         source: hydrate.source,
@@ -885,7 +912,7 @@ export const writeServerOutput = async (
         documentRoutesOf(manifest),
         config.render.hydrate.navigation === 'upgrade' &&
             Object.values(manifest.routes).some(
-                ({ hydrate }) => hydrate?.mode === 'islands'
+                ({ hydrate }) => hydrate.islands.length > 0
             )
             ? `/${SPA_ENTRY_NAME}.js`
             : undefined
