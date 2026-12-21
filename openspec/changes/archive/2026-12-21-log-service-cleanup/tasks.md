@@ -26,4 +26,4 @@ Other sessions are applying `vercel-adapter`, `api-reference-docs`, `create-layo
 
 - [x] 4.1 `test-ci`, `type-check`, `tsc --preserveSymlinks` in `services/`, `format:check` and `openspec validate --strict`.
 - [x] 4.2 Run the handler under `pnpm api` with a stubbed store, and send a real browser `track()` from the sandbox: preflight 204, POST 200.
-- [ ] 4.3 After deploy, check the production preflight returns 204. Ask the maintainer before posting a real event, since it writes to the production bucket.
+- [x] 4.3 After deploy, check the production preflight returns 204. Ask the maintainer before posting a real event, since it writes to the production bucket.
