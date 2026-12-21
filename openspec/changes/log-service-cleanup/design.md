@@ -21,7 +21,7 @@
 ### D1. Small units under `services/utils`
 
 ```
-api/log.ts ──► createLogHandler({ store, now })
+api/log.ts ──► createLogHandler({ keyPrefix, now, store })
                    │
                    ├─ log-entry.ts      readLogData(body), buildLogEntry(data, date), buildLogKey(prefix, date)
                    └─ log-store.ts      interface LogStore { append(key, entry): Promise<void> }
@@ -34,7 +34,7 @@ api/log.ts ──► createLogHandler({ store, now })
 
 ### D2. Parse only what isn't parsed
 
-`readLogData` returns an object body as it is and parses a string body. Empty, `undefined` and invalid bodies are a 400. The handler reads `req.body` inside its `try`, because the read itself can throw.
+`readLogData` returns an object body as it is and parses a string body. `readLogData` also parses the bytes of an `application/octet-stream` body, which the old handler accepted. Empty, `undefined` and invalid bodies are a 400. So is an empty object, because Vercel delivers an empty `application/json` body as `{}`. The handler reads `req.body` inside its `try`, because the read itself can throw.
 
 ### D3. CORS
 

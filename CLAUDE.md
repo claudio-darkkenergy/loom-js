@@ -45,7 +45,7 @@ Use `pnpm -F <workspace-name> <command>`. Workspace names are the `name` from ea
 
 ### Tests
 
-The framework tests live in `packages/core` and use `@web/test-runner` + puppeteer; `@loom-js/build`, `@loom-js/contentful`, `@loom-js/loom`, `@loom-js/example-pink-tailwind` and `@loom-js/create` carry `node --test` suites (`test-ci` in each). Create's scaffolds every choice combination and builds it against the workspace packages; run it as `pnpm turbo run test-ci --filter=@loom-js/create` so those packages are built first, and refresh its rendered-file snapshots with `node --test --test-update-snapshots tests/scaffold.test.mjs`.
+The framework tests live in `packages/core` and use `@web/test-runner` + puppeteer; `@loom-js/build`, `@loom-js/contentful`, `@loom-js/loom`, `@loom-js/example-pink-tailwind`, `@loom-js/services` and `@loom-js/create` carry `node --test` suites (`test-ci` in each). Create's scaffolds every choice combination and builds it against the workspace packages; run it as `pnpm turbo run test-ci --filter=@loom-js/create` so those packages are built first, and refresh its rendered-file snapshots with `node --test --test-update-snapshots tests/scaffold.test.mjs`.
 
 - `pnpm -F @loom-js/core test-ci` — single run.
 - `pnpm -F @loom-js/core test-dev` — watch mode.

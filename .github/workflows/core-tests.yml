@@ -56,6 +56,10 @@ jobs:
             - name: Run Docs Text Tests
               run: pnpm -F @loom-js/contentful -F @loom-js/loom test-ci
 
+            # node:test suite for the serverless handlers, with storage faked.
+            - name: Run Services Tests
+              run: pnpm -F @loom-js/services type-check && pnpm -F @loom-js/services test-ci
+
             # Scaffolds every create combination against the workspace
             # packages; turbo builds those packages first.
             - name: Run Create Tests
