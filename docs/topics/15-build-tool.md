@@ -108,6 +108,7 @@ export default defineConfig(({ mode }) => ({
     },
     devtools: 'dev', // 'dev' (default) | 'lazy' | false
     templates: 'precompile', // 'precompile' (default) | 'runtime'
+    adapter: vercel(), // from @loom-js/adapter-vercel, see Deploy to Vercel
     esbuild: (options) => options // escape hatch, applied last
 }));
 ```
@@ -352,7 +353,7 @@ An authorized request returns:
 }
 ```
 
-`tags` is what to purge at the CDN, and `routes` lists the enumerated routes that read a changed key at build time. The handler purges nothing itself, because purging is a call to your host's API. A host adapter wraps the endpoint, or a webhook relay calls it and then the host. A function that throws returns a 500 and reports nothing.
+`tags` is what to purge at the CDN, and `routes` lists the enumerated routes that read a changed key at build time. The handler purges nothing itself, because purging is a call to your host's API. On Vercel, [the adapter](#deploy-to-vercel) makes that call. On another host, wrap the endpoint, or have a webhook relay call it and then the host. A function that throws returns a 500 and reports nothing.
 
 Each reactive response's `Cache-Tag` comes from its own render: one tag per resource key it read, plus one tag per build. Tags are hashes of the keys, so the same key has the same tag in every build and from every source. A page that reads `page:a` and `product:7` is purged by either source. Above 64 keys, a response tags key namespaces instead (the part before the first `:`), and a change reports each key's namespace tag too.
 
@@ -458,6 +459,60 @@ The manifest's top-level `hydrate` records the decision, with each check's route
 
 [From app to islands](/docs/hydration#from-app-to-islands) walks through one app's report going from `app` to `islands`. [When islands pay off](/docs/hydration#when-islands-pay-off) explains why that app still hydrates as `app`, and [Limitations](/docs/hydration#limitations) lists what islands can't do.
 
+## Deploy to Vercel
+
+`@loom-js/adapter-vercel` turns the build into a Vercel deployment. Install it and add one line:
+
+```sh
+npm i -D @loom-js/adapter-vercel
+```
+
+```ts
+// loom.config.ts
+import { vercel } from '@loom-js/adapter-vercel';
+import { defineConfig } from '@loom-js/build';
+
+export default defineConfig({
+    adapter: vercel(),
+    entry: './src/bootstrap.ts'
+});
+```
+
+A production `loom build` or `loom prerender` then also writes `.vercel/output`, which Vercel deploys as is. It holds the public files, plus one function when something renders on request. An app whose routes are all `static` with no holes deploys as files only. Development builds, `loom dev` and `loom serve` ignore the adapter. Add `.vercel` to your `.gitignore`.
+
+Requests route as in `loom serve`: a file if there is one, then the function for `server` and `reactive` paths, fragments and content changes, then the root shell. Files with a content hash in their name are cached forever.
+
+Vercel's CDN processes neither SSI nor ESI, so `render.stitch` must be `'client'`, the default. Any other value fails the build.
+
+### Project settings
+
+- **Framework preset:** Other.
+- **Build command:** your build script, the one that runs `loom build`. Leave the output directory at its default.
+- **Node.js version:** 24.x, the version the function runs on.
+- **`vercel.json`:** remove `rewrites`. Vercel applies them before the adapter's routes, so a single-page-app rewrite such as `/(.*)` to `/shell.html` would answer every `server` and `reactive` path with the empty shell. Redirects and headers can stay.
+
+To deploy a build from your own machine, run `vercel build` and then `vercel deploy --prebuilt`. `vercel deploy --prebuilt` straight after `loom build` works too, but ignores `vercel.json`.
+
+### Purging on content changes
+
+An authorized `POST /_loom/changes/<source>` purges the changed tags from Vercel's CDN before it answers. Set it up once per [content source](#content-changes):
+
+1. Create a long random secret and add it to the Vercel project as `LOOM_CHANGES_SECRET_<NAME>`, for the Production environment. Redeploy, because a deployment only sees the variables that existed when it was created.
+2. In the CMS, add a webhook for publish and unpublish events that sends a `POST` to `https://<your domain>/_loom/changes/<name>` with the header `Authorization: Bearer <secret>`.
+3. Publish something and check the webhook's log for a 200. If Vercel refuses the purge, the response is a 502 and nothing was refreshed, so have the CMS retry failed calls.
+
+A purge marks pages as old rather than deleting them. The first visit after a publish still gets the old page, while the new one renders in the background, and later visits get the new one. No visitor waits for a render.
+
+Watch for a CMS that has its own CDN. Its webhook can arrive before that CDN has the new content, and the page then renders from the old content and is cached again, with no later change to purge it. Have the data source read uncached content when it renders on request.
+
+Each deployment starts with an empty cache, so a deploy needs no purge.
+
+### Other hosts
+
+An adapter is an object with a `name`, the `stitch` modes its host can serve, and an `adapt(context)` function that runs once, after everything else in a production build. The context has the public `files` (each with whether its name is content-hashed), the `manifest`, the `handlerFile` when there is one, the `fallbackShell` for unknown paths, and a `bundle` function that packs a module and its dependencies into one file for Node. `Adapter` and `AdapterContext` are exported from `@loom-js/build`.
+
+The build bundles `loom.config.ts` into the server handler, so an adapter's main module should import only Node builtins. Put code that needs the host's SDK in a separate file and pass it to `bundle`.
+
 ## TypeScript
 
 Built in. The app's sources, the prerender entry and `loom.config.ts` itself are TypeScript with no loader step: esbuild transpiles them, and `paths` aliases resolve from the nearest `tsconfig.json`. Transpile only, though — nothing here type-checks. Keep `tsc --noEmit` as a separate script, include `loom.config.ts` in the tsconfig's `include` so it is checked too, and note that the package's typings reference `@types/node`, so `process.env` in the config needs no extra setup.
@@ -475,7 +530,7 @@ const resolved = await resolveConfig(config, { configFile: file, mode: 'producti
 await build(resolved);
 ```
 
-`dev(resolved, { prerender })` starts the dev server and returns `refresh()` and `stop()`; `serve(resolved, { port })` serves a build and returns its `port` and `stop()`; it needs `configFile` to run the prerender hooks, because each run reloads the config; `prerender(resolved)` runs the phase alone; `createBuildOptions(resolved)` returns the final esbuild options for a build that drives esbuild itself.
+`dev(resolved, { prerender })` starts the dev server and returns `refresh()` and `stop()`; `serve(resolved, { port })` serves a build and returns its `port` and `stop()`; it needs `configFile` to run the prerender hooks, because each run reloads the config; `prerender(resolved)` runs the phase alone, without the `adapter`; `createBuildOptions(resolved)` returns the final esbuild options for a build that drives esbuild itself.
 
 ## Raw esbuild and other bundlers
 

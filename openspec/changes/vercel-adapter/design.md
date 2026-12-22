@@ -19,6 +19,25 @@ Vercel facts, from its docs as of December 2026:
 | The cache key includes the deployment and the query string, and the cache is per region                 | A deploy starts empty; no build tag purge is needed |
 | `s-maxage` is capped at one year                                                                        | Our value is the maximum                            |
 
+Checked on a preview of a throwaway project (`loom-adapter-spike`, 21 December 2026, CLI 59.16.0, `nodejs24.x`):
+
+| Question                                                  | Answer                                                                                                                                                                                                        |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Does the Node launcher accept `export default { fetch }`? | Yes, with `launcherType: Nodejs`                                                                                                                                                                              |
+| Does `request.url` survive a rewrite?                     | Yes: original path, percent-encoding and query                                                                                                                                                                |
+| Does `docs/a/index.html` answer `/docs/a`?                | Yes, and `/docs/a/` and `/docs/a?x=1`. No `overrides` needed                                                                                                                                                  |
+| Do `Vercel-Cache-Tag` and `invalidateByTag` work?         | Yes: `HIT`, purge, one `STALE` view, then the new page; other tags stay `HIT`. One call took 101 tags                                                                                                         |
+| How does `vercel.json` combine with `.vercel/output`?     | `vercel build`, which Git deployments run, merges it. Redirects, headers and `trailingSlash` go before the files. **Rewrites go after the files but before our routes.** `deploy --prebuilt` alone ignores it |
+| Which Node does a new project use?                        | 26.x, which CLI 59.16.0 refuses to build with. The project needs 24.x                                                                                                                                         |
+
+The finished adapter, on a second preview of the same project (the `render-app` fixture plus a client route inside `/docs/*`):
+
+- 23 requests answered as `loom serve` answers them: status, body, content type and cache headers. The CDN strips `s-maxage` from what visitors see, and previews get Vercel's toolbar script appended to HTML files.
+- `/docs/fresh` went `MISS` then `HIT` with the same render.
+- A change to `page:a` returned 200. `/docs/a` was `STALE` once, then a new render; `/docs/b` stayed `HIT` on its old render.
+- The private fragment answered `ann` and `bob` with their own content, `private, no-store`, never from the cache.
+- Hashed chunks were `immutable`, `spa.js` was not, and `/static/js/prerender.js` got the root shell.
+
 ## Goals / Non-Goals
 
 **Goals:**
@@ -90,8 +109,10 @@ request ─► file? ─► render path / fragment / changes? ─► _loom funct
 ```
 config.json                       version 3, routes, overrides if needed
 static/**                         the public files
-functions/_loom.func/             .vc-config.json, index.mjs (wrapper), handler.js
+functions/_loom.func/             .vc-config.json, index.mjs (wrapper and handler, bundled)
 ```
+
+One bundled file, not a wrapper beside a copied `handler.js`: that file is an ES module, and `.js` would need a `package.json` next to it to load as one.
 
 Routes, in order: immutable cache headers for hashed files (`continue: true`), `handle: filesystem`, `/_loom/changes/*` and `/_loom/fragment/*`, each enumerated route that isn't `static`, each pattern from longest to shortest, then the root shell. `client` routes and patterns go to the shell, so one inside a broader `reactive` pattern isn't sent to a handler that would return 404. The matching rules are `matchRule`'s, and paths are escaped before they become regular expressions.
 
@@ -111,7 +132,7 @@ The handler already sets the headers Vercel's CDN honors, and they work for patt
 
 ## Risks / Trade-offs
 
-- [Vercel behavior the docs don't state: the Node launcher accepting `export default { fetch }`, `request.url` keeping the original path after a rewrite, `docs/a/index.html` answering `/docs/a`, and how an existing `vercel.json` combines with `.vercel/output`] → Task 1 settles all four on a real preview before the adapter is built. If directory indexes don't resolve, `overrides` maps each file to its path.
+- [An app's `vercel.json` rewrites run before the adapter's routes, so a leftover `/(.*)` → `/shell.html` answers every server and reactive path with the empty shell] → Documented: remove `rewrites` when adding the adapter. Redirects and headers can stay.
 - [A CMS webhook can arrive before the CMS's own CDN serves the new content, so the re-render caches the old page with nothing left to purge it] → Documented with the fix: have the source read uncached content for reactive renders. Proving it against Contentful belongs to the docs-site change.
 - [The purge API does nothing outside Vercel, so a local test can pass without purging] → Unit tests inject a fake; the real purge is checked on the preview.
 - [The local router in tests could differ from Vercel's] → It implements only the rules the adapter emits, and the preview repeats the same request list.

@@ -1,0 +1,61 @@
+{
+    "name": "@loom-js/adapter-vercel",
+    "version": "0.0.0",
+    "author": "Claudio Nunez Jr",
+    "license": "MIT",
+    "description": "Deploys a loom build to Vercel: writes `.vercel/output` with the public files, one function for what renders on request, and cache purging on content changes.",
+    "keywords": [
+        "loomjs",
+        "adapter",
+        "vercel",
+        "deploy",
+        "ssr"
+    ],
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "import": "./dist/index.mjs",
+            "require": "./dist/index.js"
+        }
+    },
+    "main": "./dist/index.js",
+    "module": "./dist/index.mjs",
+    "types": "./dist/index.d.ts",
+    "files": [
+        "dist"
+    ],
+    "publishConfig": {
+        "access": "public"
+    },
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/claudio-darkkenergy/loom-js.git",
+        "directory": "packages/adapter-vercel"
+    },
+    "scripts": {
+        "build-package": "rollup -c rollup.config.ts --configPlugin esbuild",
+        "format": "prettier",
+        "test-ci": "pnpm build-package && node --test \"tests/*.test.mjs\"",
+        "type-check": "tsc --noEmit && tsc --noEmit -p tests/fixtures/app/tsconfig.json"
+    },
+    "dependencies": {
+        "@vercel/functions": "^3.9.7"
+    },
+    "devDependencies": {
+        "@loom-js/build": "workspace:*",
+        "@loom-js/core": "workspace:*",
+        "@loom-js/typescript-config": "workspace:*",
+        "@rollup/plugin-terser": "^1.0.0",
+        "@rollup/plugin-typescript": "^12.3.0",
+        "@types/node": "^26.5.1",
+        "rollup": "^4.63.3",
+        "rollup-plugin-delete": "^3.0.2",
+        "rollup-plugin-dts": "^6.5.1",
+        "rollup-plugin-esbuild": "^6.2.1",
+        "tslib": "^2.8.1",
+        "typescript": "^7.0.2"
+    },
+    "peerDependencies": {
+        "@loom-js/build": ">=0.12.0 <1.0.0"
+    }
+}

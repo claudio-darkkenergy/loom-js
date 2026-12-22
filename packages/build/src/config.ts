@@ -3,6 +3,8 @@
 import type { HtmlTemplateArgs } from '@loom-js/esbuild-plugin-html-split';
 import type { BuildOptions } from 'esbuild';
 
+import type { Adapter } from './adapter';
+
 export type Mode = 'development' | 'production';
 
 export interface ConfigEnv {
@@ -292,6 +294,11 @@ export interface LoomConfig<Bundle extends PrerenderBundle = PrerenderBundle> {
      * component's `html`.
      */
     templates?: TemplatesSetting;
+    /**
+     * Turns the finished build into a host's own output, after a production
+     * `loom build` or `loom prerender`. From the host's adapter package.
+     */
+    adapter?: Adapter;
     /** The escape hatch: edit the final esbuild options. Applied last. */
     esbuild?: (options: BuildOptions, env: ConfigEnv) => BuildOptions;
 }
@@ -324,6 +331,7 @@ export interface ResolvedConfig extends Required<
         hydrate: Required<Omit<HydrateOptions, 'setup'>> &
             Pick<HydrateOptions, 'setup'>;
     };
+    adapter?: Adapter;
     esbuild?: LoomConfig['esbuild'];
     devtools: DevtoolsSetting;
     // Whether the config set `devtools` itself.

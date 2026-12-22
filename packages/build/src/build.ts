@@ -1,5 +1,6 @@
 import { build as esbuildBuild } from 'esbuild';
 
+import { withAdapter } from './adapter';
 import type { ResolvedConfig } from './config';
 import { createBuildOptions } from './esbuild-options';
 import { buildsIslands, islandsEntrySource } from './islands-entry';
@@ -19,16 +20,7 @@ const bundleClient = async (config: ResolvedConfig, islandsEntry?: string) => {
     }
 };
 
-/**
- * One production (or development) build: wipes `outDir`, bundles, emits the
- * shells, then — when `prerender` is configured — runs the full prerender
- * phase in production, or only `setup` and `artifacts` in development. When
- * the probe finds island routes, the client is rebuilt with an islands entry
- * for exactly those components and the routes render again; when the `auto`
- * hydration decision rejects them, it is rebuilt once more without them. A
- * build with no island routes is never rebuilt.
- */
-export const build = async (config: ResolvedConfig) => {
+const buildOutput = async (config: ResolvedConfig) => {
     await bundleClient(config);
 
     if (!config.prerender) {
@@ -66,3 +58,15 @@ export const build = async (config: ResolvedConfig) => {
     await runSetup(config, bundle);
     await runArtifacts(config, bundle);
 };
+
+/**
+ * One production (or development) build: wipes `outDir`, bundles, emits the
+ * shells, then — when `prerender` is configured — runs the full prerender
+ * phase in production, or only `setup` and `artifacts` in development. When
+ * the probe finds island routes, the client is rebuilt with an islands entry
+ * for exactly those components and the routes render again; when the `auto`
+ * hydration decision rejects them, it is rebuilt once more without them. A
+ * build with no island routes is never rebuilt. In production the config's
+ * `adapter` runs last.
+ */
+export const build = withAdapter(buildOutput);

@@ -106,6 +106,7 @@ export default defineConfig(({ mode }) => ({
     },
     server: { port: 9092 },
     prerender: {/* see Prerender */},
+    adapter: vercel(), // writes a host's own output, e.g. @loom-js/adapter-vercel
     esbuild: (options, { mode }) => options // escape hatch, applied last
 }));
 ```

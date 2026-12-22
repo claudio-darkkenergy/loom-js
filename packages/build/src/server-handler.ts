@@ -1,7 +1,7 @@
 // Emits `server/handler.js`: one ES module bundling the handler runtime, the
 // prerender bundle, the config's `setup` / `meta` hooks, the pristine shells,
 // the manifest and linkedom, so it needs no `node_modules` at runtime.
-import { build as esbuildBuild, type Plugin } from 'esbuild';
+import { type BuildOptions, build as esbuildBuild, type Plugin } from 'esbuild';
 
 import type { ResolvedConfig } from './config';
 import type { RenderManifest } from './manifest';
@@ -37,6 +37,20 @@ const stubBuildTool: Plugin = {
         }));
     }
 };
+
+/** esbuild options for one self-contained ES module that runs on Node. */
+export const NODE_MODULE_OPTIONS = {
+    // Some bundled CommonJS calls `require` for Node builtins.
+    banner: {
+        js: `import { createRequire as __loomCreateRequire } from 'node:module'; const require = __loomCreateRequire(import.meta.url);`
+    },
+    bundle: true,
+    format: 'esm',
+    logLevel: 'silent',
+    minify: true,
+    platform: 'node',
+    target: 'node20'
+} satisfies BuildOptions;
 
 /** The pristine shell of every configured route, as the handler serves them. */
 export const readShells = async (config: ResolvedConfig) => {
@@ -94,24 +108,15 @@ export const emitHandler = async (
     ].join('\n');
 
     await esbuildBuild({
-        bundle: true,
-        format: 'esm',
-        logLevel: 'silent',
-        minify: true,
+        ...NODE_MODULE_OPTIONS,
         outfile: path.join(config.outDir, HANDLER_FILE),
-        platform: 'node',
         plugins: [stubBuildTool],
-        // Some bundled CommonJS calls `require` for Node builtins.
-        banner: {
-            js: `import { createRequire as __loomCreateRequire } from 'node:module'; const require = __loomCreateRequire(import.meta.url);`
-        },
         stdin: {
             contents,
             loader: 'js',
             resolveDir: distDir(),
             sourcefile: 'loom-handler-entry.js'
-        },
-        target: 'node20'
+        }
     });
 
     console.info(`> server handler -> ${HANDLER_FILE}`);

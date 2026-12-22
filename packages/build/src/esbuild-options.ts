@@ -7,7 +7,7 @@ import { htmlSplit } from '@loom-js/esbuild-plugin-html-split';
 import type { BuildOptions } from 'esbuild';
 import { copy } from 'esbuild-plugin-copy';
 
-import type { ResolvedConfig } from './config';
+import type { CopyAsset, ResolvedConfig } from './config';
 import { devtoolsStage } from './devtools-plugin';
 import { ISLANDS_ENTRY_NAME } from './islands';
 import { ISLANDS_ENTRY_MODULE, islandsEntryPlugin } from './islands-entry';
@@ -22,6 +22,23 @@ export const PUBLIC_DIR_TARGET = './static';
 
 const styleEntryName = (stylePath: string) =>
     `${STYLES_DIR}/${path.basename(stylePath, path.extname(stylePath))}`;
+
+/** Every configured copy, `publicDir` included, with `from` absolute. */
+export const copyAssetsOf = ({
+    copy: copies,
+    publicDir,
+    root
+}: ResolvedConfig): CopyAsset[] =>
+    [
+        ...(publicDir
+            ? [{ from: path.join(publicDir, '**/*'), to: PUBLIC_DIR_TARGET }]
+            : []),
+        ...copies
+    ].map(({ from, to }) => ({
+        // The copy plugin globs `from` against the process cwd.
+        from: path.resolve(root, from),
+        to
+    }));
 
 /**
  * The esbuild options for a build.
@@ -75,21 +92,7 @@ export const createBuildOptions = (
         define[name] = JSON.stringify(value);
     }
 
-    const assets = [
-        ...(config.publicDir
-            ? [
-                  {
-                      from: path.join(config.publicDir, '**/*'),
-                      to: PUBLIC_DIR_TARGET
-                  }
-              ]
-            : []),
-        ...config.copy
-    ].map(({ from, to }) => ({
-        // The copy plugin globs `from` against the process cwd.
-        from: path.resolve(config.root, from),
-        to
-    }));
+    const assets = copyAssetsOf(config);
     const options: BuildOptions = {
         absWorkingDir: config.root,
         bundle: true,

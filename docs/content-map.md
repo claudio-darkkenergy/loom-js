@@ -299,6 +299,8 @@ are directives, stripped by the renderer (`apps/loom/src/app/components/content/
     - Content changes
     - Holes and fragments
     - Hydration modes
+    - Deploy to Vercel
+        - Project settings · Purging on content changes · Other hosts
     - TypeScript
     - Programmatic use
     - Raw esbuild and other bundlers
@@ -311,13 +313,15 @@ are directives, stripped by the renderer (`apps/loom/src/app/components/content/
   URLs, classes, stitch syntax), `src/islands.ts` (hydration selection, island shells, document
   routes), `src/islands-entry.ts`, `src/islands-files.ts`, `src/hydration-decision.ts` (the `auto` islands checks), `src/devtools-plugin.ts` (names and
   source keys), `src/source-plugin.ts`, `src/templates-stage.ts` (precompiled templates),
-  `src/server-handler.ts`, `src/serve.ts`;
+  `src/server-handler.ts`, `src/serve.ts`, `src/adapter.ts` (the adapter contract);
+  `packages/adapter-vercel/src/` (`routes.ts`, `output.ts`, `runtime.ts`);
   `packages/esbuild-plugin-html-split/src/types.ts`, `src/route-css.ts` (`routeScopeOf`);
   `packages/core/src/boot-contract.ts`, `packages/core/src/precompile.ts`.
   `apps/loom/loom.config.ts` is the reference consumer.
 - **Tests:** `packages/build/tests/build.test.mjs`, `packages/build/tests/render-modes.test.mjs`,
   `packages/build/tests/holes.test.mjs`, `packages/build/tests/islands.test.mjs`,
-  `packages/build/tests/templates.test.mjs`.
+  `packages/build/tests/templates.test.mjs`, `packages/build/tests/adapter.test.mjs`,
+  `packages/adapter-vercel/tests/*.test.mjs`.
 
 ### 15. `app-structure`
 

@@ -1,3 +1,4 @@
+export type { Adapter, AdapterContext, PublicFile } from './adapter';
 export { build } from './build';
 export { cli } from './cli';
 export { defineConfig } from './config';

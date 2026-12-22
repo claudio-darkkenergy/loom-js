@@ -3,6 +3,11 @@
     "compilerOptions": {
         "paths": {}
     },
-    "include": ["src", "loom.config.ts", "prerender-hooks.ts"],
+    "include": [
+        "src",
+        "adapter.config.ts",
+        "loom.config.ts",
+        "prerender-hooks.ts"
+    ],
     "exclude": ["build", "node_modules"]
 }

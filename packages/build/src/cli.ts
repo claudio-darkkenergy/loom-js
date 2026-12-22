@@ -1,6 +1,8 @@
 // The `loom` command: `build`, `dev`, `prerender` and `serve` over
 // `loom.config.*`.
+import { withAdapter } from './adapter';
 import { build } from './build';
+import type { ResolvedConfig } from './config';
 import { dev } from './dev';
 import { loadConfig } from './load-config';
 import { prerender } from './prerender';
@@ -31,7 +33,7 @@ Options:
 const COMMANDS = {
     build,
     dev,
-    prerender,
+    prerender: withAdapter((config: ResolvedConfig) => prerender(config)),
     serve
 } as const;
 

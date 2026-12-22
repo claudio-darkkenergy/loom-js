@@ -63,9 +63,20 @@ export const resolveConfig = async (
         );
     }
 
+    if (
+        config.adapter !== undefined &&
+        (typeof config.adapter?.adapt !== 'function' ||
+            !Array.isArray(config.adapter.stitch))
+    ) {
+        throw new Error(
+            "[loom] `adapter` is not an adapter object. If it is an adapter package's function, call it."
+        );
+    }
+
     const render = validateRenderOptions(config.render);
 
     return {
+        adapter: config.adapter,
         configSource: configFile ? { cwd, file: configFile } : undefined,
         copy: config.copy ?? [],
         define: config.define ?? {},
