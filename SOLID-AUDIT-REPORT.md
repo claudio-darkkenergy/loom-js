@@ -3,7 +3,7 @@
 _Maintained by `.claude/skills/solid-audit/SKILL.md`. Update this file using the audit skill — do not edit violation statuses manually._
 
 **Last full audit:** 2026-05-02
-**Last updated:** 2026-11-11
+**Last updated:** 2026-12-21
 
 ---
 
@@ -11,12 +11,12 @@ _Maintained by `.claude/skills/solid-audit/SKILL.md`. Update this file using the
 
 | Principle | 🔴 Critical | 🟡 Moderate | 🟢 Minor | ✅ Resolved |
 | --------- | ----------- | ----------- | -------- | ----------- |
-| SRP       | 0           | 1           | 2        | 6           |
+| SRP       | 0           | 0           | 2        | 7           |
 | OCP       | 0           | 0           | 3        | 1           |
 | LSP       | 0           | 0           | 0        | 1           |
 | ISP       | 0           | 0           | 0        | 1           |
-| DIP       | 1           | 0           | 0        | 0           |
-| **Total** | **1**       | **1**       | **5**    | **9**       |
+| DIP       | 0           | 0           | 0        | 1           |
+| **Total** | **0**       | **0**       | **5**    | **11**      |
 
 ---
 
@@ -24,15 +24,7 @@ _Maintained by `.claude/skills/solid-audit/SKILL.md`. Update this file using the
 
 _Violations that must be resolved before adding new code to the affected file._
 
-### `services/api/log.ts`
-
-- **Principle violated:** DIP
-- **Severity:** 🔴 Critical
-- **Violation:** `s3Client` is instantiated as a module-level constant at lines 15–20; the `S3Client`, bucket name, bucket prefix, and region are all resolved at import time with no injection point.
-- **Impact:** Any unit test of `POST` must either open a real AWS connection or mock `@aws-sdk/client-s3` internals — coupling tests to SDK implementation details rather than an interface boundary.
-- **Recommended fix:** Extract a `LogStore` interface to `services/utils/log-store.ts` and an `S3LogStore` implementation to `services/utils/s3-log-store.ts`. Accept a `LogStore` as a defaulted parameter on `POST` (see the DIP section in `.claude/skills/solid-principles/SKILL.md` for the full code example).
-- **Status:** 🔲 Open
-- **Audited:** 2026-05-02
+_None open._
 
 ---
 
@@ -40,15 +32,7 @@ _Violations that must be resolved before adding new code to the affected file._
 
 _Violations to resolve the next time the affected file is touched._
 
-### `services/api/log.ts`
-
-- **Principle violated:** SRP
-- **Severity:** 🟡 Moderate
-- **Violation:** The `POST` function performs at least five distinct operations: parse the request body, generate a timestamp, construct the S3 object key, read the existing log file, append the new entry, write the updated file back, and format the HTTP response.
-- **Impact:** Any change to the log-entry schema, the S3 key naming strategy, or the HTTP response shape requires editing this single function, increasing the chance of regressions across unrelated concerns.
-- **Recommended fix:** Extract three helpers — `buildLogEntry(body)`, `buildLogKey(prefix, date)`, and `appendToStore(store, key, entry)` — so that `POST` becomes a thin orchestrator. Apply after resolving the DIP Critical violation above (SRP section, `.claude/skills/solid-principles/SKILL.md`).
-- **Status:** 🔲 Open
-- **Audited:** 2026-05-02
+_None open._
 
 ---
 
@@ -121,6 +105,7 @@ _Low-risk drift to fix opportunistically._
 _Clean file audits of added modules, with the spec covering each._
 
 - **2026-12-21 — `vercel-adapter`, new `packages/build/src/adapter.ts` and `packages/adapter-vercel/src/{adapter,output,routes,runtime,purge}.ts`:** no violations. `build/src/adapter.ts` holds the host-neutral contract and the step that runs an adapter; `build.ts` and `cli.ts` both go through its `withAdapter`. In the package, `routes.ts` is pure, `output.ts` writes files, `runtime.ts` wraps the handler with the purge injected, `purge.ts` is the only module that imports Vercel's SDK. Specs: `packages/build/tests/adapter.test.mjs` (contract), `packages/adapter-vercel/tests/routes.test.mjs`, `wrapper.test.mjs` (`runtime.ts`), `output.test.mjs` (`adapter.ts`, `output.ts`, parity with `loom serve`); `purge.ts` was checked on a Vercel preview, since it does nothing outside Vercel. Touched files re-audited with no new findings: build `build.ts`, `cli.ts`, `config.ts`, `resolve-config.ts`, `esbuild-options.ts` (`copyAssetsOf`), `server-handler.ts` (`NODE_MODULE_OPTIONS`), `index.ts`.
+- **2026-12-21 — `log-service-cleanup`, new `services/utils/{log-entry,log-handler,log-store,s3-log-store}.ts`:** no violations. `log-entry.ts` reads the event and builds the entry and file name, `log-store.ts` is the storage interface, `s3-log-store.ts` owns the conditional write and its retries, `log-handler.ts` maps requests to responses. Specs, in `services/tests/`: `log-entry.test.mjs`, `s3-log-store.test.mjs`, `log-handler.test.mjs`, and `log-endpoint.test.mjs` for the wiring in `services/api/log.ts`.
 - **2026-12-18 — `script-free-static-pages`:** no new modules, no violations. `prerender.ts`'s nested mode selection moved out of `renderRoutes` into `hydrationOf`, which applies the decision and the missing-entry fallback only to routes with islands. Specs: `packages/build/tests/islands.test.mjs` (selection with holes, script-free routes in the decision, rejected builds, re-runs), `packages/build/tests/holes.test.mjs` (hole pages per stitch mode, a browser run). Touched files re-audited with no new findings: build `islands.ts`, `hydration-decision.ts`, `prerender.ts`.
 - **2026-12-18 — `auto-hydration-decision`, new `packages/build/src/hydration-decision.ts`:** no violations. Pure functions: the three checks over measured sizes, and the report line. `prerender.ts` measures and acts on the result. Specs: `packages/build/tests/islands.test.mjs` (each check, pins, budget validation, a rejected build and its re-run, a pinned route through a rejection, kept islands). Touched files re-audited with no new findings: build `islands-files.ts` (`readBuildFiles`, shared reader), `prerender.ts` (`bootJsOf`, the decision), `build.ts`, `manifest.ts`, `config.ts`, `render-modes.ts` (`upgradeBudgetKb`), `index.ts`.
 - **2026-12-14 — `split-island-runtime`, new `packages/core/src/islands.ts`:** no violations. It is the `@loom-js/core/islands` entry and only re-exports `hydrate-islands.ts`, which `index.ts` no longer re-exports. Specs: `tests/unit/hydrate-islands.spec.ts` and `tests/unit/island-upgrade.spec.ts` (import from it), `packages/build/tests/islands.test.mjs` (app route boot scripts carry no island runtime). Touched files re-audited with no new findings: core `index.ts`, `rollup.config.ts`; build `islands-entry.ts`.
@@ -149,6 +134,34 @@ _Clean file audits of added modules, with the spec covering each._
 ## ✅ Resolved
 
 _Closed violations. Do not delete these — they are a record of improvements made._
+
+### `services/api/log.ts` → `utils/log-handler.ts`, `utils/log-entry.ts`, `utils/log-store.ts`, `utils/s3-log-store.ts`
+
+- **Principle violated:** DIP
+- **Severity:** 🔴 Critical
+- **Violation:** `s3Client` is instantiated as a module-level constant at lines 15–20; the `S3Client`, bucket name, bucket prefix, and region are all resolved at import time with no injection point.
+- **Impact:** Any unit test of `POST` must either open a real AWS connection or mock `@aws-sdk/client-s3` internals — coupling tests to SDK implementation details rather than an interface boundary.
+- **Recommended fix:** Extract a `LogStore` interface to `services/utils/log-store.ts` and an `S3LogStore` implementation to `services/utils/s3-log-store.ts`. Accept a `LogStore` as a defaulted parameter on `POST` (see the DIP section in `.claude/skills/solid-principles/SKILL.md` for the full code example).
+- **Resolution:** `createLogHandler({ keyPrefix, now, store })` (`services/utils/log-handler.ts`) takes a `LogStore` (`log-store.ts`) and a clock. `createS3LogStore` (`s3-log-store.ts`) takes a client factory and calls it on the first append, so importing the endpoint creates nothing; `api/log.ts` only reads the environment and wires the pieces. Taken instead of the defaulted parameter, whose default would still create the client at import. Covered by `services/tests/log-handler.test.mjs`, `s3-log-store.test.mjs` and `log-endpoint.test.mjs` (import without AWS).
+- **Status:** ✅ Resolved
+- **Audited:** 2026-05-02
+- **Resolved:** 2026-12-21
+
+---
+
+### `services/api/log.ts` → `utils/log-handler.ts`, `utils/log-entry.ts`, `utils/log-store.ts`, `utils/s3-log-store.ts`
+
+- **Principle violated:** SRP
+- **Severity:** 🟡 Moderate
+- **Violation:** The `POST` function performs at least five distinct operations: parse the request body, generate a timestamp, construct the S3 object key, read the existing log file, append the new entry, write the updated file back, and format the HTTP response.
+- **Impact:** Any change to the log-entry schema, the S3 key naming strategy, or the HTTP response shape requires editing this single function, increasing the chance of regressions across unrelated concerns.
+- **Recommended fix:** Extract three helpers — `buildLogEntry(body)`, `buildLogKey(prefix, date)`, and `appendToStore(store, key, entry)` — so that `POST` becomes a thin orchestrator. Apply after resolving the DIP Critical violation above (SRP section, `.claude/skills/solid-principles/SKILL.md`).
+- **Resolution:** Reading the body, building the entry and naming the file are `readLogData`, `buildLogEntry` and `buildLogKey` in `services/utils/log-entry.ts`; the read-then-write append belongs to `s3-log-store.ts`; `log-handler.ts` only maps requests to responses. Covered by `services/tests/log-entry.test.mjs`, `s3-log-store.test.mjs` and `log-handler.test.mjs`.
+- **Status:** ✅ Resolved
+- **Audited:** 2026-05-02
+- **Resolved:** 2026-12-21
+
+---
 
 ### `packages/core/src/lib/templating/text-updater.ts` → `reconcile-list.ts`, `text-node.ts`
 

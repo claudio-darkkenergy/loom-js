@@ -137,10 +137,10 @@ App entry files, all under `src/app/`: `bootstrap.ts` is the self-booting client
 
 ### Services (`services/`)
 
-| Folder            | Purpose                                                                                                                |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `services/api/`   | Vercel serverless handlers — one file per endpoint, exports a named HTTP method function                               |
-| `services/utils/` | Service-layer abstractions (e.g., `LogStore` interface, `S3LogStore` implementation) — **prescribed, not yet created** |
+| Folder            | Purpose                                                                                                           |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `services/api/`   | Vercel serverless handlers — one file per endpoint, exports a named HTTP method function                          |
+| `services/utils/` | Service-layer modules: `log-store.ts` (`LogStore` interface), `s3-log-store.ts`, `log-handler.ts`, `log-entry.ts` |
 
 ### Libraries (`lib/`)
 
@@ -219,6 +219,7 @@ App entry files, all under `src/app/`: `bootstrap.ts` is the self-booting client
 - Build browser lane: `packages/build/tests/islands.test.mjs` serves a fixture build with `loom serve` and drives it with puppeteer (a `@loom-js/build` devDependency for tests only) to check the island-page upgrade end to end; it runs inside build's `node --test` suite.
 - Adapter lane: `packages/adapter-vercel/tests/` builds the package, then runs `node --test`: routes, the wrapper with an injected purge, and `.vercel/output` against `loom serve` through `tests/support/output-router.mjs`.
 - Location stubs (`setLocationOverride`) need enumerable getters, because the router spreads the location object. A spec that can trigger a document-load fallback stubs location in `beforeEach` and restores it only in `after`, so a late fallback never navigates the test runner.
+- Services lane: `pnpm -F @loom-js/services test-ci` runs `node --test "tests/*.test.mjs"`. `tests/support/import-bundled.mjs` bundles a module in memory with esbuild and can stub packages; `fake-s3-client.mjs` is an in-memory bucket that honours conditional writes, `http.mjs` the request and response fakes.
 - eslint-plugin lane: builds then runs `node --test tests/*.test.mjs`; eslint `RuleTester` with `describe`/`it` statics pointed at `node:test` (`tests/rule-tester.mjs`), testing the built `dist/` (same precedent as core's server lane). Also `type-check` (`tsc --noEmit`).
 
 ---
@@ -268,7 +269,7 @@ The legacy `routing.ts` module (`router`, `onRoute`, `onRouteUpdate`) was remove
 
 ### External data boundaries (DIP)
 
-- **S3 log writes** — abstraction boundary: `LogStore` interface in `services/utils/log-store.ts`; `S3LogStore` implementation in `services/utils/s3-log-store.ts`. Handlers accept `LogStore` as an injected parameter.
+- **S3 log writes** — abstraction boundary: `LogStore` interface in `services/utils/log-store.ts`; `createS3LogStore` in `services/utils/s3-log-store.ts` creates its client on the first append and writes conditionally. `createLogHandler({ keyPrefix, now, store })` takes the store and clock; `services/api/log.ts` only reads the environment and wires them.
 - **Contentful reads** — go through `contentfulRequest` (in `apps/loom/src/app/logic/providers/contentful/lib/contentful-request.ts`) which wraps `graphQlRequest` from `@loom-js/utils`. Not direct SDK usage.
 - `__API_URL__` and `__CTF_IS_PREVIEW__` are esbuild `define` values — treat as build-time constants, not runtime dependencies.
 
