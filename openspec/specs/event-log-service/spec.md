@@ -8,7 +8,7 @@ What `/api/log` accepts, what it stores, and how it answers.
 
 ### Requirement: JSON events are stored
 
-`POST /api/log` SHALL store a JSON event whether the platform delivers the body parsed or as a string. The stored entry SHALL be one JSON line `{ timestamp, data }`, appended to the day's file at `<prefix>/<YYYY-MM-DD>.json` in UTC, and the response SHALL be 200.
+`POST /api/log` SHALL store a JSON event whether the platform delivers the body parsed or as a string. The stored entry SHALL be one JSON line `{ timestamp, data }`, appended to the day's file at `<prefix>/<YYYY-MM-DD>.jsonl` in UTC, and the response SHALL be 200. The day's file SHALL be stored with content type `application/x-ndjson`.
 
 #### Scenario: Event from track()
 
@@ -18,7 +18,7 @@ What `/api/log` accepts, what it stores, and how it answers.
 #### Scenario: First event of the day
 
 - **WHEN** the day's file doesn't exist
-- **THEN** it is created with that one line
+- **THEN** it is created with that one line, as `application/x-ndjson`
 
 #### Scenario: Later event
 

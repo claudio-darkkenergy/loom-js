@@ -11,4 +11,4 @@
 ## 3. Verify
 
 - [x] 3.1 `test-ci`, `type-check`, `format:check` and `openspec validate --strict`.
-- [ ] 3.2 After deploy, post one test event and check the stored file's name, content type and line.
+- [x] 3.2 After deploy, post one test event and check the stored file's name, content type and line.
