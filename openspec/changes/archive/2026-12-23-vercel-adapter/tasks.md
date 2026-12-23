@@ -40,4 +40,4 @@ Other sessions are applying `log-service-cleanup`, `api-reference-docs`, `create
 - [x] 5.2 Update `CLAUDE.md`, `.claude/skills/skill-config.md` and the audit report's module list.
 - [x] 5.3 Changesets: `@loom-js/build` minor, `@loom-js/adapter-vercel` minor, `@loom-js/create` patch. Run `check-release-sync`.
 - [x] 5.4 Run `test-ci` for build, adapter-vercel and create, all type-checks, `pnpm build`, `format:check` and `openspec validate --strict`. The docs app's output must not change.
-- [ ] 5.5 At ship time: the maintainer's first hand-publish of the new package and its trusted publisher, then push and publish the `build-tool` topic.
+- [x] 5.5 At ship time: the maintainer's first hand-publish of the new package and its trusted publisher, then push and publish the `build-tool` topic.
