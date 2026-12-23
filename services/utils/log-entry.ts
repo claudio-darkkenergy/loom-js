@@ -26,6 +26,6 @@ export const readLogData = (body: unknown): unknown => {
 export const buildLogEntry = (data: unknown, date: Date): string =>
     JSON.stringify({ timestamp: date.toISOString(), data });
 
-/** Names the file that holds a day's events. The day is in UTC. */
+/** Names the JSON Lines file that holds a day's events. The day is in UTC. */
 export const buildLogKey = (prefix: string, date: Date): string =>
-    `${prefix}/${date.toISOString().slice(0, 10)}.json`;
+    `${prefix}/${date.toISOString().slice(0, 10)}.jsonl`;

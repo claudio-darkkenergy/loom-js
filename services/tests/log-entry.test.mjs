@@ -50,6 +50,6 @@ describe('log entry', () => {
     });
 
     it('names the file after the UTC day', () => {
-        assert.equal(buildLogKey('logs', lateEvening), 'logs/2026-12-20.json');
+        assert.equal(buildLogKey('logs', lateEvening), 'logs/2026-12-20.jsonl');
     });
 });

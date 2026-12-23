@@ -49,7 +49,7 @@ describe('/api/log', () => {
         assert.equal(client.calls[0].input.Bucket, 'loom-js-docs-event-logs');
         assert.match(
             client.calls[0].input.Key,
-            /^app-event-logs\/\d{4}-\d{2}-\d{2}\.json$/
+            /^app-event-logs\/\d{4}-\d{2}-\d{2}\.jsonl$/
         );
     });
 });

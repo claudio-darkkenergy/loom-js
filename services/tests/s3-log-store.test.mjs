@@ -9,7 +9,7 @@ import {
 import { importBundled } from './support/import-bundled.mjs';
 import assert from 'node:assert/strict';
 
-const key = 'logs/2026-12-20.json';
+const key = 'logs/2026-12-20.jsonl';
 
 describe('S3 log store', () => {
     let createS3LogStore;
@@ -37,7 +37,7 @@ describe('S3 log store', () => {
         assert.equal(createClient.mock.callCount(), 0);
 
         await store.append(key, 'first');
-        await store.append('logs/2026-12-21.json', 'second');
+        await store.append('logs/2026-12-21.jsonl', 'second');
 
         assert.equal(createClient.mock.callCount(), 1);
     });
@@ -52,7 +52,7 @@ describe('S3 log store', () => {
             {
                 Body: 'first',
                 Bucket: 'events',
-                ContentType: 'application/json',
+                ContentType: 'application/x-ndjson',
                 IfNoneMatch: '*',
                 Key: key
             }
@@ -69,7 +69,7 @@ describe('S3 log store', () => {
             {
                 Body: 'one\ntwo\nthree',
                 Bucket: 'events',
-                ContentType: 'application/json',
+                ContentType: 'application/x-ndjson',
                 IfMatch: '"v1"',
                 Key: key
             }

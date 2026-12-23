@@ -74,7 +74,7 @@ export const createS3LogStore = ({
             new PutObjectCommand({
                 Body: file?.text ? `${file.text}\n${entry}` : entry,
                 Bucket: bucket,
-                ContentType: 'application/json',
+                ContentType: 'application/x-ndjson',
                 Key: key,
                 ...(file ? { IfMatch: file.etag } : { IfNoneMatch: '*' })
             })

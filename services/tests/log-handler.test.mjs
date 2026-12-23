@@ -60,7 +60,7 @@ describe('log handler', () => {
 
             const [key, entry] = append.mock.calls[0].arguments;
 
-            assert.equal(key, 'logs/2026-12-20.json');
+            assert.equal(key, 'logs/2026-12-20.jsonl');
             assert.deepEqual(JSON.parse(entry), {
                 timestamp: '2026-12-20T10:00:00.000Z',
                 data: event
