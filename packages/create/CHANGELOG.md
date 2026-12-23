@@ -1,5 +1,11 @@
 # @loom-js/create
 
+## 0.1.10
+
+### Patch Changes
+
+- 795d485: New apps use `@loom-js/build` 0.12.
+
 ## 0.1.9
 
 ### Patch Changes

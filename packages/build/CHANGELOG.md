@@ -1,5 +1,11 @@
 # @loom-js/build
 
+## 0.12.0
+
+### Minor Changes
+
+- 795d485: `defineConfig` accepts `adapter`, which turns a finished production build into a host's own output. It runs once at the end of `loom build` and `loom prerender`, and fails the build early when the host can't serve the configured `render.stitch`. The `Adapter` and `AdapterContext` types are exported for writing one.
+
 ## 0.11.1
 
 ### Patch Changes

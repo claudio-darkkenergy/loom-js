@@ -1,6 +1,6 @@
 {
     "name": "@loom-js/adapter-vercel",
-    "version": "0.0.0",
+    "version": "0.1.0",
     "author": "Claudio Nunez Jr",
     "license": "MIT",
     "description": "Deploys a loom build to Vercel: writes `.vercel/output` with the public files, one function for what renders on request, and cache purging on content changes.",
