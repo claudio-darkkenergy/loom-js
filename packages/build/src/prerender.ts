@@ -47,6 +47,10 @@ import {
     type RenderManifest,
     writeManifest
 } from './manifest';
+import {
+    checkReactiveFiles,
+    writeReactiveFiles
+} from './reactive-files-output';
 import { type ModeSelection, explicitModeOf, selectMode } from './render-modes';
 import { applyRouteMeta } from './route-meta';
 import { emitHandler, HANDLER_FILE } from './server-handler';
@@ -882,6 +886,7 @@ export const prerender = async (
     config.mode === 'production' &&
         (await writeServerOutput(config, bundle, rendered, decision));
     await runArtifacts(config, bundle);
+    config.mode === 'production' || (await writeReactiveFiles(config, bundle));
     console.info(`> prerender complete: ${rendered.length} route(s).`);
 };
 
@@ -900,7 +905,8 @@ export const writeServerOutput = async (
         config,
         changeSourceNamesOf(bundle),
         (route) => shellRouteOf(route, config.routes),
-        decision
+        decision,
+        await checkReactiveFiles(config, bundle, rendered)
     );
 
     Object.entries(manifest.patterns).forEach(([pattern, { mode }]) =>

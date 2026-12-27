@@ -13,6 +13,7 @@ import type {
     RenderedHydration,
     RenderedRoute
 } from './prerender';
+import type { ManifestFile } from './reactive-files';
 import type { ModeSource } from './render-modes';
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -45,6 +46,8 @@ export interface RenderManifest {
     build: string;
     /** The content source names the bundle exports. */
     changeSources: string[];
+    /** Reactive files by path: what they depend on and their type. */
+    files?: Record<string, ManifestFile>;
     /** The `auto` hydration decision, when the build made one. */
     hydrate?: HydrationDecision;
     /** The syntax shells' include markers are written in. */
@@ -61,16 +64,19 @@ export interface RenderManifest {
  * @param changeSources The bundle's content source names.
  * @param shellOf Resolves the shell route of a path.
  * @param decision The build's `auto` hydration decision, if any.
+ * @param files The build's reactive files.
  */
 export const createManifest = (
     rendered: RenderedRoute[],
     config: ResolvedConfig,
     changeSources: string[],
     shellOf: (route: string) => string,
-    decision?: HydrationDecision
+    decision?: HydrationDecision,
+    files: Record<string, ManifestFile> = {}
 ): RenderManifest => ({
     build: randomUUID().slice(0, 8),
     changeSources,
+    ...(Object.keys(files).length ? { files } : {}),
     ...(decision ? { hydrate: decision } : {}),
     stitch: config.render.stitch,
     patterns: Object.fromEntries(
@@ -105,11 +111,16 @@ export const createManifest = (
     version: 1
 });
 
-/** Whether any route or pattern renders on request, or any route has a hole. */
-export const needsHandler = ({ patterns, routes }: RenderManifest) =>
+/**
+ * Whether any route or pattern renders on request, any route has a hole, or
+ * the build has a reactive file.
+ */
+export const needsHandler = ({ files, patterns, routes }: RenderManifest) =>
     [...Object.values(routes), ...Object.values(patterns)].some(
         ({ mode }) => mode === 'server' || mode === 'reactive'
-    ) || Object.values(routes).some(({ holes }) => holes.length > 0);
+    ) ||
+    Object.values(routes).some(({ holes }) => holes.length > 0) ||
+    Object.keys(files ?? {}).length > 0;
 
 /** Writes the manifest under `outDir`. */
 export const writeManifest = async (

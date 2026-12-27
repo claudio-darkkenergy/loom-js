@@ -3,12 +3,16 @@ import {
     hydrate,
     primeResources,
     STATE_SCRIPT_ID,
-    type SerializedStateEnvelope
+    type SerializedStateEnvelope,
+    watchRoute
 } from '@loom-js/core';
+import { watchVersion } from '@loom-js/core/freshness';
 import '@loom-js/pink/icons.css';
 import '@loom-js/pink/pink.css';
 
 import { App } from './app';
+import { contentUpdate } from './logic/activity/content-update';
+import { announceUpdate, leavePage } from './logic/content-update-notice';
 import { syncDocumentTitle } from './logic/document-title';
 
 if (__DEV__) {
@@ -75,4 +79,24 @@ const boot = () => {
     });
 };
 
+// Offers a reload when the CDN serves a newer version of the page. Pages
+// built without a version (static ones) are never checked.
+const watchContentVersion = () => {
+    watchVersion({
+        onNewVersion: (version) =>
+            contentUpdate.update(
+                announceUpdate(contentUpdate.value(), {
+                    path: location.pathname,
+                    version
+                })
+            )
+    });
+    watchRoute(() =>
+        contentUpdate.update(
+            leavePage(contentUpdate.value(), location.pathname)
+        )
+    );
+};
+
 boot();
+watchContentVersion();

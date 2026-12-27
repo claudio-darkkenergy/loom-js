@@ -99,6 +99,7 @@ export const emitHandler = async (
         `const handler = createHandler({`,
         `    bundle,`,
         `    createWindow: () => parseHTML('<!DOCTYPE html><html><head></head><body></body></html>').window,`,
+        `    files: config.prerender?.files,`,
         `    manifest: ${JSON.stringify(manifest)},`,
         `    meta: config.prerender?.meta,`,
         `    setup: config.prerender?.setup,`,

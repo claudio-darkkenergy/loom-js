@@ -50,6 +50,21 @@ describe('request caching & dedup', () => {
             expect(second.data?.topic).to.equal('routing');
         });
 
+        it('fetches every call with memoize off, sharing only in-flight requests', async () => {
+            const url = uniqueUrl();
+
+            fetchStub.callsFake(async () => jsonResponse({ topic: 'routing' }));
+
+            await request(url, { memoize: false });
+            await Promise.all([
+                request(url, { memoize: false }),
+                request(url, { memoize: false })
+            ]);
+            await request(url, {});
+
+            expect(fetchStub.callCount).to.equal(3);
+        });
+
         it('does not cache failed responses', async () => {
             const url = uniqueUrl();
 

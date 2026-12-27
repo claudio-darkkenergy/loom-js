@@ -213,7 +213,7 @@ it sits before `build-tool`.
 ### 11. `hydration`
 
 - **Outline:** Settle-and-swap · `hydrate` · `settled` · The swap · Islands (From app to islands ·
-  When islands pay off · Limitations · `hydrateIslands`) · Semantics worth knowing. The walkthrough's
+  When islands pay off · Limitations · `hydrateIslands`) · Watching for new content · Semantics worth knowing. The walkthrough's
   code and numbers come from the docs app (`apps/loom/src/app/pages/layout.ts`,
   `components/site-header`, `components/navigation/route-button`, `pages/benchmarks/index.ts`;
   measurements in `openspec/changes/archive/*-docs-app-islands/notes.md` and
@@ -222,7 +222,8 @@ it sits before `build-tool`.
   `src/lib/event-replay.ts`, `src/lib/hydrating-roots.ts`, `src/lib/render-islands.ts`,
   `src/lib/context-tree.ts`, `src/lib/static-activities.ts`, `src/lib/document-mode.ts`,
   `src/lib/island-upgrade.ts`, `src/lib/app-mounted.ts`, `src/lib/scroll.ts`,
-  `src/types.ts` (`AppHydrateProps`, `ComponentOptions.island`).
+  `src/types.ts` (`AppHydrateProps`, `ComponentOptions.island`), `src/freshness.ts`,
+  `src/watch-version.ts` (`watchVersion`).
 - **Tests:** `tests/unit/hydrate.spec.ts`, `tests/unit/hydrate-e2e.spec.ts`,
   `tests/unit/hydrate-event-replay.spec.ts`, `tests/unit/settled.spec.ts`,
   `tests/unit/island-signals.spec.ts`, `tests/unit/island-boundaries.spec.ts`,
@@ -297,6 +298,7 @@ are directives, stripped by the renderer (`apps/loom/src/app/components/content/
     - Render modes
         - The server handler
     - Content changes
+        - Content versions · Reactive files
     - Holes and fragments
     - Hydration modes
     - Deploy to Vercel
@@ -308,19 +310,21 @@ are directives, stripped by the renderer (`apps/loom/src/app/components/content/
   types), `src/cli.ts`, `src/resolve-config.ts` (`resolveMode`, defaults), `src/esbuild-options.ts`
   (layout names, mode defaults, escape hatch), `src/template.ts` (default shell),
   `src/prerender.ts` (pipeline, `shellRouteOf`, `ROOT_SHELL_FILE`), `src/load-config.ts`,
-  `src/render-modes.ts` (selection), `src/manifest.ts`, `src/cache-tags.ts`,
+  `src/render-modes.ts` (selection), `src/manifest.ts`, `src/cache-tags.ts`, `src/hash.ts`,
+  `src/content-version.ts`, `src/reactive-files.ts`, `src/reactive-files-output.ts`,
   `src/handler-runtime.ts` (handler, changes and fragment endpoints), `src/holes.ts` (fragment
   URLs, classes, stitch syntax), `src/islands.ts` (hydration selection, island shells, document
   routes), `src/islands-entry.ts`, `src/islands-files.ts`, `src/hydration-decision.ts` (the `auto` islands checks), `src/devtools-plugin.ts` (names and
   source keys), `src/source-plugin.ts`, `src/templates-stage.ts` (precompiled templates),
   `src/server-handler.ts`, `src/serve.ts`, `src/adapter.ts` (the adapter contract);
-  `packages/adapter-vercel/src/` (`routes.ts`, `output.ts`, `runtime.ts`);
+  `packages/adapter-vercel/src/` (`routes.ts`, `output.ts`, `seed.ts`, `runtime.ts`);
   `packages/esbuild-plugin-html-split/src/types.ts`, `src/route-css.ts` (`routeScopeOf`);
   `packages/core/src/boot-contract.ts`, `packages/core/src/precompile.ts`.
   `apps/loom/loom.config.ts` is the reference consumer.
 - **Tests:** `packages/build/tests/build.test.mjs`, `packages/build/tests/render-modes.test.mjs`,
   `packages/build/tests/holes.test.mjs`, `packages/build/tests/islands.test.mjs`,
   `packages/build/tests/templates.test.mjs`, `packages/build/tests/adapter.test.mjs`,
+  `packages/build/tests/reactive-files.test.mjs`,
   `packages/adapter-vercel/tests/*.test.mjs`.
 
 ### 15. `app-structure`
@@ -362,21 +366,21 @@ topic named.
 
 Every export of `src/index.ts`, `src/server.ts` and `src/precompile.ts` has a topic above or is excluded here.
 
-| Export                                                                                              | Topic              |
-| --------------------------------------------------------------------------------------------------- | ------------------ |
-| `init`                                                                                              | `bootstrapping`    |
-| `appendEvents`                                                                                      | `configuration`    |
-| `setDebug`                                                                                          | `diagnostics`      |
-| `component`, `simple`                                                                               | `components`       |
-| `el`, `Svg`, `Picture`, `RouteLink`                                                                 | `element-syntax`   |
-| `defineElement`                                                                                     | `custom-elements`  |
-| `activity`                                                                                          | `activities`       |
-| `createRoutes`, `route`, `routeEffect`, `watchRoute`, `locationEffect`, `watchLocation`, `redirect` | `routing`          |
-| `lazyImport`, `lazyContent`                                                                         | `lazy-imports`     |
-| `renderToString`, `renderToStringSync`, `renderPage`, `visit`                                       | `server-rendering` |
-| `hydrate`, `hydrateIslands` (`@loom-js/core/islands`), `settled`                                    | `hydration`        |
-| `resource`, `primeResources`, `dehydrate`, `serializeState`                                         | `dehydrated-state` |
-| `precompileTemplate` (`@loom-js/core/precompile`)                                                   | `build-tool`       |
+| Export                                                                                                       | Topic              |
+| ------------------------------------------------------------------------------------------------------------ | ------------------ |
+| `init`                                                                                                       | `bootstrapping`    |
+| `appendEvents`                                                                                               | `configuration`    |
+| `setDebug`                                                                                                   | `diagnostics`      |
+| `component`, `simple`                                                                                        | `components`       |
+| `el`, `Svg`, `Picture`, `RouteLink`                                                                          | `element-syntax`   |
+| `defineElement`                                                                                              | `custom-elements`  |
+| `activity`                                                                                                   | `activities`       |
+| `createRoutes`, `route`, `routeEffect`, `watchRoute`, `locationEffect`, `watchLocation`, `redirect`          | `routing`          |
+| `lazyImport`, `lazyContent`                                                                                  | `lazy-imports`     |
+| `renderToString`, `renderToStringSync`, `renderPage`, `visit`                                                | `server-rendering` |
+| `hydrate`, `hydrateIslands` (`@loom-js/core/islands`), `settled`, `watchVersion` (`@loom-js/core/freshness`) | `hydration`        |
+| `resource`, `primeResources`, `dehydrate`, `serializeState`                                                  | `dehydrated-state` |
+| `precompileTemplate` (`@loom-js/core/precompile`)                                                            | `build-tool`       |
 
 **Excluded on record** (reasons carried from the `scrub-core-readme` audit):
 

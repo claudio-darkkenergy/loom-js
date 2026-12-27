@@ -21,6 +21,7 @@ export interface RoutesInput extends Pick<
     /** Whether the output has a function. */
     hasFunction: boolean;
     manifest?: {
+        files?: Record<string, unknown>;
         patterns: Record<string, { mode: string }>;
         routes: Record<string, { mode: string }>;
     };
@@ -77,15 +78,22 @@ export const vercelRoutes = ({
     const functionPath = `/${FUNCTION_NAME}`;
     const destinationOf = (mode: string) =>
         rendersOnRequest(mode) ? functionPath : shell;
-    const { patterns = {}, routes = {} } = manifest ?? {};
-    // Static routes are files, so they never get this far.
-    const pathsGoingTo = (destination: string) =>
-        Object.entries(routes)
+    const {
+        files: reactiveFiles = {},
+        patterns = {},
+        routes = {}
+    } = manifest ?? {};
+    // Static routes are files, so they never get this far. Reactive files
+    // are rendered on request.
+    const pathsGoingTo = (destination: string) => [
+        ...Object.entries(routes)
             .filter(
                 ([, { mode }]) =>
                     mode !== 'static' && destinationOf(mode) === destination
             )
-            .map(([route]) => route);
+            .map(([route]) => route),
+        ...(destination === functionPath ? Object.keys(reactiveFiles) : [])
+    ];
     const exactRoutes = (destination: string) =>
         groupPaths(pathsGoingTo(destination)).map((group) => ({
             dest: destination,

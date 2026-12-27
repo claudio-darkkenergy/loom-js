@@ -24,6 +24,7 @@ export const requests = [
     { path: '/unknown/deep?x=1' },
     { path: '/server/handler.js' },
     { path: '/server/manifest.json' },
+    { path: '/feed.txt' },
     { headers: { 'accept-language': 'fr' }, path: '/locale' },
     { headers: { 'accept-language': 'de' }, path: '/locale?tab=billing' },
     {

@@ -13,10 +13,18 @@ import { App } from './app';
 import { asCodeBlock } from './components/content/styled-rich-text/lib/code';
 import { collectHeadingAnchors } from './components/content/styled-rich-text/lib/heading-anchors';
 import { BENCH_RESULTS_RESOURCE_KEY } from './logic/activity/bench-results';
-import { pageContentResourceKey } from './logic/activity/page-content';
+import {
+    createContentfulChangeClient,
+    type ContentfulChangeClientConfig
+} from './logic/changes/contentful-change-client';
+import { createContentfulChangeSource } from './logic/changes/contentful-changes';
 import { flattenListing, listingSections } from './logic/listing';
-import { getPageContent } from './logic/providers/contentful';
+import { getPageListing, getTopic } from './logic/providers/contentful';
 import { setContentfulTransport } from './logic/providers/contentful/lib/contentful-request';
+import {
+    pageContentResourceKey,
+    pageListingResourceKey
+} from './logic/resource-keys';
 import { DOCS_PAGE_SLUG } from './pages/constants';
 
 // The build runner seeds the benchmark results into this bundle before
@@ -40,6 +48,8 @@ export interface DocsSectionSummary {
 }
 
 export interface DocsTopicText {
+    /** The topic's title. */
+    title: string;
     /** The topic's lead paragraph, as markdown. */
     lead: string;
     /** The whole topic body, as markdown. */
@@ -57,6 +67,8 @@ export const configurePrerenderTransport = ({
 }: PrerenderTransportConfig) =>
     setContentfulTransport({
         headers: { Authorization: `Bearer ${token}` },
+        // The server handler outlives a publish; each render reads fresh.
+        memoize: false,
         // POST: the GET transport can't carry auth headers.
         method: 'POST',
         url: `https://graphql.contentful.com/content/v1/spaces/${spaceId}/environments/master`
@@ -69,8 +81,8 @@ export const configurePrerenderTransport = ({
  * bad build fails instead of shipping empty pages.
  */
 export const listDocsTopics = async (): Promise<DocsTopicSummary[]> => {
-    const { data, error } = await getPageContent(DOCS_PAGE_SLUG, '');
-    const topics = flattenListing(data?.page?.contentCollection?.items).flatMap(
+    const { data, error } = await getPageListing(DOCS_PAGE_SLUG);
+    const topics = flattenListing(data?.contentCollection?.items).flatMap(
         ({ slug, title }) =>
             typeof slug === 'string'
                 ? [{ slug, title: typeof title === 'string' ? title : '' }]
@@ -91,8 +103,8 @@ export const listDocsTopics = async (): Promise<DocsTopicSummary[]> => {
  * arrive in a section with an empty title.
  */
 export const listDocsSections = async (): Promise<DocsSectionSummary[]> => {
-    const { data, error } = await getPageContent(DOCS_PAGE_SLUG, '');
-    const sections = listingSections(data?.page?.contentCollection?.items).map(
+    const { data, error } = await getPageListing(DOCS_PAGE_SLUG);
+    const sections = listingSections(data?.contentCollection?.items).map(
         ({ items, title }) => ({
             title: typeof title === 'string' ? title : '',
             topics: items.flatMap(({ slug, title: topicTitle }) =>
@@ -129,8 +141,8 @@ export const docsTopicText = async (
     topicSlug: string,
     origin: string
 ): Promise<DocsTopicText> => {
-    const { data, error } = await getPageContent(DOCS_PAGE_SLUG, topicSlug);
-    const richTextDocument = data?.topic?.description?.json;
+    const { data, error } = await getTopic(topicSlug);
+    const richTextDocument = data?.description?.json;
 
     if (error || !richTextDocument) {
         throw new Error(
@@ -146,6 +158,7 @@ export const docsTopicText = async (
     const [leadNode] = richTextDocument.content;
 
     return {
+        title: typeof data.title === 'string' ? data.title : '',
         lead:
             leadNode?.nodeType === 'paragraph' && !asCodeBlock(leadNode)
                 ? inlineToMarkdown(leadNode, options)
@@ -164,9 +177,9 @@ export const docsTopicSearchEntries = async (
     topicSlug: string,
     group: string
 ): Promise<SearchEntry[]> => {
-    const { data, error } = await getPageContent(DOCS_PAGE_SLUG, topicSlug);
-    const richTextDocument = data?.topic?.description?.json;
-    const topicTitle = data?.topic?.title;
+    const { data, error } = await getTopic(topicSlug);
+    const richTextDocument = data?.description?.json;
+    const topicTitle = data?.title;
     const title = typeof topicTitle === 'string' ? topicTitle : '';
 
     if (error || !richTextDocument) {
@@ -221,6 +234,42 @@ type ServerRenderable = Parameters<typeof renderPage>[0];
  */
 export const docsContentResourceKey = (topicSlug: string) =>
     pageContentResourceKey(DOCS_PAGE_SLUG, topicSlug);
+
+/** The resource key of the docs listing, which every docs page's nav reads. */
+export const docsListingResourceKey = pageListingResourceKey(DOCS_PAGE_SLUG);
+
+let contentfulSource: ((request: Request) => Promise<string[]>) | undefined;
+
+/**
+ * Configures the `contentful` change source with the server's Contentful
+ * tokens and the content proxy's purge endpoint. Called from `setup`.
+ */
+export const configureContentfulChanges = (
+    config: ContentfulChangeClientConfig
+) => {
+    contentfulSource = createContentfulChangeSource({
+        client: createContentfulChangeClient(config),
+        listingKey: pageListingResourceKey,
+        listingPage: DOCS_PAGE_SLUG,
+        log: (message) => console.warn(message),
+        now: () => Date.now(),
+        sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+        topicKey: docsContentResourceKey
+    });
+};
+
+/** Contentful's publish webhooks, at `/_loom/changes/contentful`. */
+export const changeSources = {
+    contentful: (request: Request) => {
+        if (!contentfulSource) {
+            throw new Error(
+                '[contentful] the change source runs after `setup` configures it.'
+            );
+        }
+
+        return contentfulSource(request);
+    }
+};
 
 /**
  * Renders one route: its markup, dehydrated state and what it read. The

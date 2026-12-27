@@ -28,7 +28,7 @@ export const request = async function makeRequest<D, T>(
 ): Promise<ApiProviderResponse<D>> {
     // `cacheKey` identifies when a cached entry goes stale, so it must not
     // participate in the signature that identifies which entry that is.
-    const { cacheKey, ...signatureInit } = init;
+    const { cacheKey, memoize = true, ...signatureInit } = init;
     const reqSignature = JSON.stringify({ input, init: signatureInit });
 
     // Bust the cache if a key was provided & any key value has changed.
@@ -39,7 +39,7 @@ export const request = async function makeRequest<D, T>(
         requestDataCache.delete(reqSignature);
     }
 
-    const cached = requestDataCache.get(reqSignature);
+    const cached = memoize ? requestDataCache.get(reqSignature) : undefined;
 
     if (cached) {
         return cached.result as ApiProviderResponse<D>;
@@ -94,7 +94,7 @@ export const request = async function makeRequest<D, T>(
             };
 
             // Only successful responses are cached.
-            requestDataCache.set(reqSignature, { cacheKey, result });
+            memoize && requestDataCache.set(reqSignature, { cacheKey, result });
 
             return result;
         } catch (caught: unknown) {

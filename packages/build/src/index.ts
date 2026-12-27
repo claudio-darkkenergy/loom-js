@@ -3,6 +3,11 @@ export { build } from './build';
 export { cli } from './cli';
 export { defineConfig } from './config';
 export { changeTags, keyTag, namespaceTag, responseTags } from './cache-tags';
+export {
+    contentVersion,
+    VERSION_HEADER,
+    withVersionMeta
+} from './content-version';
 export type {
     ChangeSource,
     ConfigEnv,
@@ -17,6 +22,8 @@ export type {
     PrerenderBundle,
     PrerenderContext,
     PrerenderOptions,
+    ReactiveFile,
+    ReactiveFileOutput,
     PrerenderOutput,
     HydrateOptions,
     HydrationMode,

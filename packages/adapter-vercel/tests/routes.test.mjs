@@ -6,12 +6,19 @@ import assert from 'node:assert/strict';
 
 const { vercelRoutes } = await import('../dist/index.mjs');
 
-const routesFor = ({ files = [], hasFunction = true, patterns, routes }) =>
+const routesFor = ({
+    files = [],
+    hasFunction = true,
+    patterns,
+    reactiveFiles,
+    routes
+}) =>
     vercelRoutes({
         fallbackShell: 'shell.html',
         files,
         hasFunction,
         manifest: {
+            files: reactiveFiles,
             patterns: Object.fromEntries(
                 Object.entries(patterns ?? {}).map(([pattern, mode]) => [
                     pattern,
@@ -68,6 +75,25 @@ describe('vercel routes', () => {
                 pathname
             );
         }
+    });
+
+    it('sends reactive files to the function', () => {
+        const routes = routesFor({
+            reactiveFiles: {
+                '/llms.txt': { keys: ['docs:listing'], type: 'text/plain' },
+                '/static/search/index.json': {
+                    keys: ['docs:listing'],
+                    type: 'application/json'
+                }
+            }
+        });
+
+        assert.equal(destinationOf(routes, '/llms.txt'), '/_loom');
+        assert.equal(
+            destinationOf(routes, '/static/search/index.json'),
+            '/_loom'
+        );
+        assert.equal(destinationOf(routes, '/llms.txt.bak'), '/shell.html');
     });
 
     it('tries the longest pattern first, so narrower client and static rules win', () => {

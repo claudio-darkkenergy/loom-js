@@ -242,6 +242,23 @@ It stitches [holes](/docs/server-rendering#holes) first, so an island inside a h
 
 Without `upgrade`, an island page has no route table, so links and `route()` navigate with a full document load. With it, the first plain link click or `route()` call to a path that isn't a document route captures the scroll position, pushes the target URL and imports `entry`. The app's `hydrate` renders the target off-DOM and swaps it in; from then on the app's router handles navigation, and back returns to the island page's URL client-side with its scroll offset. Modified clicks, `target` links and downloads keep their browser behavior. If the import fails or the app doesn't mount within `maxWait`, the target loads as a document.
 
+## Watching for new content
+
+`watchVersion({ onNewVersion, interval })` - Tells an open page that the server now serves newer content for it, imported from `@loom-js/core/freshness`. It compares the page's `<meta name="loom-version">` with the `Loom-Version` header of a `HEAD` request for the same URL, which a CDN answers from its cache. The build writes both for [reactive pages](/docs/build-tool#content-versions). It returns a function that stops it.
+
+```ts
+import { watchVersion } from '@loom-js/core/freshness';
+
+watchVersion({
+    onNewVersion: (version) => showReloadBanner(version)
+});
+```
+
+- It checks every `interval` milliseconds (60 seconds by default) while the page is visible, and again when it becomes visible. A hidden page makes no requests.
+- It calls `onNewVersion` once for each newer version, and never changes the page. Offer a reload rather than swapping content under the reader.
+- After a client-side navigation, the first version served for the new URL is its baseline. A page without a version, and a URL served without one, are never checked, so it does nothing on static pages.
+- Requests send no cookies and skip the browser cache. A failed request is ignored until the next check.
+
 ## Semantics worth knowing
 
 - **The tracking boundary:** settlement counts only work that passes through an activity transform — the full rule lives under [The settlement signal](/docs/activities#the-settlement-signal). Anything outside it (a raw `fetch` inside a `watch` callback, a `setTimeout`) is invisible to the swap's gate — hand it to `hydrate` via `ready`.

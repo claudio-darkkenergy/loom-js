@@ -4,7 +4,7 @@ title: Components
 package: @loom-js/pink
 entryTitle: Pink: Components
 ---
-Components are pink's composite pieces: a table, a collapsible, a drop list, tabs, avatars. Each takes the [shared props](/docs/pink-composition) plus those listed here, and the structured ones expose their parts as properties. [Code Panels](/docs/pink-code-panels) has a topic of its own.
+Components are pink's composite pieces: a table, a collapsible, a drop list, tabs, avatars, alerts. Each takes the [shared props](/docs/pink-composition) plus those listed here, and the structured ones expose their parts as properties. [Code Panels](/docs/pink-code-panels) has a topic of its own.
 
 ## `PinkActionBar`
 
@@ -27,6 +27,33 @@ export const SelectionBar = component<{ count: number }>(
 ```
 
 [Story](https://loom-js-pink.vercel.app/?path=/story/components-pinkactionbar--main)
+
+## `PinkAlert`
+
+A message for the user, in Pink's four alert types. `type` is `inline` (the default, for a form or a body of text), `standalone` (with a shadow), `action` (buttons beside the message) or `sticky` (for a change in system status). `state` colors it: `info`, `success`, `warning` or `danger`, or Pink's neutral color when omitted.
+
+`children` is the message. `title`, `buttons` and `icon` (default `icon-info`) are optional. `onDismiss` adds a close button, named by `dismissLabel` (default `Close alert`). The title is an `h6`, or an `h4` in a sticky alert; pass `titleIs` (for example `el('h2')`) to fit your page's headings.
+
+```ts
+import { component } from '@loom-js/core';
+import { PinkAlert, PinkButton } from '@loom-js/pink';
+
+export const SavedAlert = component<{ close: () => void }>(
+    (html, { close }) => html`
+        <${PinkAlert}
+            buttons=${PinkButton({ children: 'View', isText: true })}
+            onDismiss=${close}
+            state="success"
+            title="Settings saved"
+            type="standalone"
+        >
+            Your changes apply to every project.
+        </>
+    `
+);
+```
+
+[Story](https://loom-js-pink.vercel.app/?path=/story/components-pinkalert--inline)
 
 ## `PinkAvatar`
 

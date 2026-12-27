@@ -24,6 +24,11 @@
             "module": "./dist/devtools.mjs",
             "default": "./dist/devtools.js"
         },
+        "./freshness": {
+            "types": "./dist/freshness.d.ts",
+            "module": "./dist/freshness.mjs",
+            "default": "./dist/freshness.js"
+        },
         "./islands": {
             "types": "./dist/islands.d.ts",
             "module": "./dist/islands.mjs",

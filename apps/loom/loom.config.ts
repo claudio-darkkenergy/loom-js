@@ -1,3 +1,4 @@
+import { vercel } from '@loom-js/adapter-vercel';
 import type { BenchResults } from '@loom-js/bench';
 import { defineConfig, type PrerenderBundle } from '@loom-js/build';
 import type { SerializedStateEnvelope } from '@loom-js/core';
@@ -15,6 +16,7 @@ import {
     type SearchEntry,
     searchIndexJson
 } from './project/client/search-index.mjs';
+import type { ContentfulChangeClientConfig } from './src/app/logic/changes/contentful-change-client';
 import { sectionTitle, topicPageTitle } from './src/app/page-title';
 import type {
     DocsSectionSummary,
@@ -22,14 +24,16 @@ import type {
     DocsTopicText,
     PrerenderTransportConfig
 } from './src/app/prerender.entry';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 // What `src/app/prerender.entry.ts` exports, for the hooks below.
 interface LoomPrerenderBundle extends PrerenderBundle {
     benchResultsResourceKey: string;
+    configureContentfulChanges: (config: ContentfulChangeClientConfig) => void;
     configurePrerenderTransport: (config: PrerenderTransportConfig) => void;
     docsContentResourceKey: (topicSlug: string) => string;
+    docsListingResourceKey: string;
     docsTopicSearchEntries: (
         topicSlug: string,
         group: string
@@ -84,10 +88,89 @@ const SITE_ORIGIN =
 const LLMS_EXCLUDED_SLUGS = ['feedback'];
 // Where the search palette fetches its index — every listed topic, the
 // utility ones included (findability, not API content).
-const SEARCH_INDEX_FILE = 'static/search/index.json';
+const SEARCH_INDEX_FILE = '/static/search/index.json';
+
+// The keys a file built from the whole listing reads: the listing itself
+// and every listed topic's body.
+const listingKeys = (
+    bundle: LoomPrerenderBundle,
+    sections: DocsSectionSummary[]
+) => [
+    bundle.docsListingResourceKey,
+    ...sections.flatMap(({ topics }) =>
+        topics.map(({ slug }) => bundle.docsContentResourceKey(slug))
+    )
+];
+
+const searchIndexFile = async (bundle: LoomPrerenderBundle) => {
+    const listedSections = await bundle.listDocsSections();
+    const searchEntries = (
+        await Promise.all(
+            listedSections.map(({ title, topics }) =>
+                Promise.all(
+                    topics.map(({ slug }) =>
+                        bundle.docsTopicSearchEntries(slug, title)
+                    )
+                )
+            )
+        )
+    ).flat(2);
+
+    assertSearchIndex(
+        searchEntries,
+        listedSections.flatMap(({ topics }) => topics)
+    );
+
+    return {
+        body: searchIndexJson(searchEntries),
+        keys: listingKeys(bundle, listedSections),
+        type: 'application/json; charset=utf-8'
+    };
+};
+
+const llmsFile =
+    (render: typeof llmsIndex | typeof llmsFull) =>
+    async (bundle: LoomPrerenderBundle) => {
+        const listedSections = await bundle.listDocsSections();
+        const sections = await Promise.all(
+            listedSections.map(async ({ title, topics: listed }) => ({
+                title,
+                topics: await Promise.all(
+                    listed
+                        .filter(
+                            ({ slug }) => !LLMS_EXCLUDED_SLUGS.includes(slug)
+                        )
+                        .map(async (topic) => ({
+                            ...topic,
+                            ...(await bundle.docsTopicText(
+                                topic.slug,
+                                SITE_ORIGIN
+                            ))
+                        }))
+                )
+            }))
+        );
+        const llmsSite = {
+            name: 'loom',
+            origin: SITE_ORIGIN,
+            sections: sections.filter((section) => section.topics.length)
+        };
+
+        assertLlmsTopics(llmsSite.sections);
+
+        return {
+            body: render(llmsSite),
+            keys: listingKeys(bundle, listedSections),
+            type: 'text/plain; charset=utf-8'
+        };
+    };
 
 // The core release the header shows; also checked on every prerendered route.
-const coreVersion = readCoreVersion(import.meta.dirname);
+// Read on first use: the server handler bundles this config and runs where
+// no node_modules sit beside it, and it never reads `define` or `validate`.
+let coreVersionValue: string | undefined;
+const coreVersion = () =>
+    (coreVersionValue ??= readCoreVersion(import.meta.dirname));
 
 const apiUrl = process.env.API_URL ?? '';
 // Preview is an explicit opt-in (`.env.local` sets it for dev) — production
@@ -100,6 +183,7 @@ let topicTitles = new Map<string, string>();
 let benchFrameworkNames: string[] = [];
 
 export default defineConfig<LoomPrerenderBundle>({
+    adapter: vercel(),
     copy: [
         { from: '../bench/results/latest.json', to: './static/bench' },
         // Served at the root too, for clients that never read the shell.
@@ -107,7 +191,9 @@ export default defineConfig<LoomPrerenderBundle>({
     ],
     define: {
         __API_URL__: apiUrl,
-        __CORE_VERSION__: coreVersion,
+        get __CORE_VERSION__() {
+            return coreVersion();
+        },
         __CTF_IS_PREVIEW__: ctfIsPreview
     },
     entry: './src/app/bootstrap',
@@ -122,72 +208,13 @@ export default defineConfig<LoomPrerenderBundle>({
         title: sectionTitle
     },
     prerender: {
-        artifacts: async ({ bundle, outDir }) => {
-            const listedSections = await bundle.listDocsSections();
-            const searchEntries = (
-                await Promise.all(
-                    listedSections.map(({ title, topics }) =>
-                        Promise.all(
-                            topics.map(({ slug }) =>
-                                bundle.docsTopicSearchEntries(slug, title)
-                            )
-                        )
-                    )
-                )
-            ).flat(2);
-
-            assertSearchIndex(
-                searchEntries,
-                listedSections.flatMap(({ topics }) => topics)
-            );
-
-            const searchIndexPath = path.join(outDir, SEARCH_INDEX_FILE);
-            const searchIndex = searchIndexJson(searchEntries);
-
-            await mkdir(path.dirname(searchIndexPath), { recursive: true });
-            await writeFile(searchIndexPath, searchIndex);
-            console.info(
-                `> wrote ${SEARCH_INDEX_FILE} (${searchEntries.length} entries, ${Buffer.byteLength(searchIndex)} bytes)`
-            );
-
-            const sections = await Promise.all(
-                listedSections.map(async ({ title, topics: listed }) => ({
-                    title,
-                    topics: await Promise.all(
-                        listed
-                            .filter(
-                                ({ slug }) =>
-                                    !LLMS_EXCLUDED_SLUGS.includes(slug)
-                            )
-                            .map(async (topic) => ({
-                                ...topic,
-                                ...(await bundle.docsTopicText(
-                                    topic.slug,
-                                    SITE_ORIGIN
-                                ))
-                            }))
-                    )
-                }))
-            );
-            const llmsSite = {
-                name: 'loom',
-                origin: SITE_ORIGIN,
-                sections: sections.filter((section) => section.topics.length)
-            };
-
-            assertLlmsTopics(llmsSite.sections);
-
-            for (const [fileName, content] of [
-                ['llms.txt', llmsIndex(llmsSite)],
-                ['llms-full.txt', llmsFull(llmsSite)]
-            ] as const) {
-                await writeFile(path.join(outDir, fileName), content);
-                console.info(
-                    `> wrote ${fileName} (${Buffer.byteLength(content)} bytes)`
-                );
-            }
-        },
         entry: './src/app/prerender.entry',
+        // Rendered on request like the docs pages, and refreshed with them.
+        files: {
+            [SEARCH_INDEX_FILE]: searchIndexFile,
+            '/llms.txt': llmsFile(llmsIndex),
+            '/llms-full.txt': llmsFile(llmsFull)
+        },
         // Docs topics share the `/docs` shell; each gets its own title and
         // a description cut from its lead.
         meta: async (route, _output, bundle) => {
@@ -196,7 +223,10 @@ export default defineConfig<LoomPrerenderBundle>({
             }
 
             const slug = route.replace('/docs/', '');
-            const { lead } = await bundle.docsTopicText(slug, SITE_ORIGIN);
+            const { lead, title } = await bundle.docsTopicText(
+                slug,
+                SITE_ORIGIN
+            );
             const description = topicDescription(lead);
 
             if (!description) {
@@ -207,7 +237,7 @@ export default defineConfig<LoomPrerenderBundle>({
 
             return {
                 description: description || SITE_DESCRIPTION,
-                title: topicPageTitle(topicTitles.get(slug) ?? '')
+                title: topicPageTitle(title)
             };
         },
         preloadFonts: true,
@@ -246,6 +276,14 @@ export default defineConfig<LoomPrerenderBundle>({
             }
 
             bundle.configurePrerenderTransport({ spaceId, token });
+            // Only the server handler's change source uses these.
+            bundle.configureContentfulChanges({
+                deliveryToken: token,
+                managementToken: process.env.CTF_CMA_TOKEN,
+                proxyOrigin: apiUrl,
+                purgeSecret: process.env.CONTENTFUL_PURGE_SECRET,
+                spaceId
+            });
         },
         validate: (route, { html, state }, bundle) => {
             // Anchored to the footer — docs code samples quote the notice too.
@@ -258,9 +296,9 @@ export default defineConfig<LoomPrerenderBundle>({
             }
 
             // Anchored to the header link, so a quoted version can't pass.
-            if (!html.includes(`v${coreVersion}</a>`)) {
+            if (!html.includes(`v${coreVersion()}</a>`)) {
                 throw new Error(
-                    `[prerender] ${route} rendered without the "v${coreVersion}" core version — failing the build.`
+                    `[prerender] ${route} rendered without the "v${coreVersion()}" core version — failing the build.`
                 );
             }
 
@@ -312,14 +350,23 @@ export default defineConfig<LoomPrerenderBundle>({
                 );
             }
 
-            if (!stateKeys.includes(bundle.docsContentResourceKey(slug))) {
-                throw new Error(
-                    `[prerender] ${route} state is missing its page-content resource — failing the build.`
-                );
+            for (const key of [
+                bundle.docsContentResourceKey(slug),
+                bundle.docsListingResourceKey
+            ]) {
+                if (!stateKeys.includes(key)) {
+                    throw new Error(
+                        `[prerender] ${route} state is missing its ${key} resource — failing the build.`
+                    );
+                }
             }
         }
     },
     publicDir: './public/static',
+    // Topics are refreshed by Contentful publishes, and a topic added after
+    // the build renders on its first request.
+    // The bench results change only with a deploy.
+    render: { routes: { '/benchmarks': 'static', '/docs/*': 'reactive' } },
     routes: ['/', BENCH_ROUTE, '/docs'],
     server: { port: 9092 },
     styles: ['./public/styles/base.css']

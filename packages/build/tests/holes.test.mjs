@@ -347,6 +347,7 @@ describe('fragment endpoint', () => {
             'private, no-store'
         );
         assert.match(body, /^<nav>signed in as abc<\/nav>/);
+        assert.equal(response.headers.get('loom-version'), null);
         assert.match(
             body,
             /<script type="application\/json" data-loom-hole-state>.*"user:me":"signed in as abc".*<\/script>$/
@@ -370,6 +371,7 @@ describe('fragment endpoint', () => {
                 .includes(keyTag('posts:latest'))
         );
         assert.match(await response.text(), /<aside>latest posts<\/aside>/);
+        assert.match(response.headers.get('loom-version'), /^v-/);
     });
 
     it('renders a forged shared request anonymously and uncached', async () => {

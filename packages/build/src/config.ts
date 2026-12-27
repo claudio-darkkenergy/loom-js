@@ -208,6 +208,20 @@ export interface PrerenderContext {
     mode: Mode;
 }
 
+/** What a reactive file's function returns. */
+export interface ReactiveFileOutput {
+    body: string | Uint8Array<ArrayBuffer>;
+    /** The resource keys the body depends on; a change to one purges it. */
+    keys: string[];
+    /** The `content-type` it is served with. */
+    type: string;
+}
+
+/** Renders a reactive file from the prerender bundle. */
+export type ReactiveFile<Bundle extends PrerenderBundle = PrerenderBundle> = (
+    bundle: Bundle
+) => ReactiveFileOutput | Promise<ReactiveFileOutput>;
+
 export interface PrerenderOptions<
     Bundle extends PrerenderBundle = PrerenderBundle
 > {
@@ -251,6 +265,13 @@ export interface PrerenderOptions<
     artifacts?: (
         context: PrerenderContext & { bundle: Bundle }
     ) => void | Promise<void>;
+    /**
+     * Files the server handler renders on request, by exact path, cached
+     * at the CDN and purged when a change reports one of their keys. A
+     * production build runs each once and writes none; `loom dev` writes
+     * them on every run.
+     */
+    files?: Record<string, ReactiveFile<Bundle>>;
     /**
      * Preload every `.woff2` the build emitted from the shells' `<head>`.
      * Fonts are otherwise only discoverable through CSS `url()`s, which

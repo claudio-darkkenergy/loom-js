@@ -15,12 +15,17 @@ Every `/docs/<slug>` path SHALL render reactively, including topics published af
 
 ### Requirement: A publish refreshes only what it changed
 
-A publish or unpublish SHALL purge the pages and reactive files that read the changed entry, and nothing else. A change to the docs listing or to a topic's title SHALL purge every docs page, the search index and both llms files.
+A publish or unpublish SHALL purge the pages and reactive files that read the changed entry, and nothing else. A change to the docs listing, or to a topic's title or slug since its previous publish, SHALL purge every docs page, the search index and both llms files.
 
 #### Scenario: Topic body edited
 
 - **WHEN** an editor publishes a change to the body of topic `a`
-- **THEN** `/docs/a`, the search index and `/llms-full.txt` are purged, and other docs pages stay cached
+- **THEN** `/docs/a`, the search index and both llms files are purged, and other docs pages stay cached
+
+#### Scenario: Topic renamed
+
+- **WHEN** an editor publishes topic `a` with a new title
+- **THEN** every docs page, the search index and both llms files are purged
 
 #### Scenario: Topic added to the listing
 

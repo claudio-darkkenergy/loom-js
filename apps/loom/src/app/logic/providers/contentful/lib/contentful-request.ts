@@ -4,6 +4,8 @@ import { contentfulGraphQlUrl } from './urls';
 
 export interface ContentfulTransport {
     headers?: Record<string, string>;
+    /** `false` keeps no responses: a long-lived server must see each publish. */
+    memoize?: boolean;
     method?: 'GET' | 'POST';
     url: string;
 }
@@ -26,6 +28,7 @@ export const contentfulRequest = <D extends unknown, T extends unknown = D>(
 ) =>
     graphQlRequest<D | undefined, T>(transport.url, {
         headers: transport.headers,
+        memoize: transport.memoize,
         method: transport.method ?? 'GET',
         ...init
     });

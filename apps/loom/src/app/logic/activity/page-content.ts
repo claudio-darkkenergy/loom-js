@@ -1,11 +1,19 @@
 import { activity, resource } from '@loom-js/core';
 
 import { page, topic } from './selected-content';
-import { getPageContent } from '@/app/logic/providers/contentful';
+import { getPageListing, getTopic } from '@/app/logic/providers/contentful';
 import type {
     ContentLoadFailure,
-    PageContent
+    PageContent,
+    PageSummary,
+    TopicProps
 } from '@/app/logic/providers/contentful/lib/types';
+import {
+    pageContentResourceKey,
+    pageListingResourceKey
+} from '@/app/logic/resource-keys';
+
+export { pageContentResourceKey, pageListingResourceKey };
 
 export interface PageContentRequest {
     pageSlug: string;
@@ -18,11 +26,8 @@ const hasContentError = (
 
 // Throwing on a failed load keeps the failure out of the resource cache —
 // `resource` doesn't cache rejections, so the next navigation retries.
-const fetchPageContent = async (
-    pageSlug: string,
-    topicSlug: string
-): Promise<PageContent> => {
-    const { data, error } = await getPageContent(pageSlug, topicSlug);
+const fetchListing = async (pageSlug: string): Promise<PageSummary> => {
+    const { data, error } = await getPageListing(pageSlug);
 
     if (error || !data) {
         throw new Error(error || 'The content request failed.');
@@ -31,25 +36,29 @@ const fetchPageContent = async (
     return data;
 };
 
+// A topic that doesn't exist is cached as `null`, a value state can carry.
+const fetchTopic = async (topicSlug: string): Promise<TopicProps | null> => {
+    const { data, error } = await getTopic(topicSlug);
+
+    if (error) {
+        throw new Error(error);
+    }
+
+    return data ?? null;
+};
+
 /**
  * The docs content pipeline: `update({ pageSlug, topicSlug })` loads the page
  * listing + topic body through core's keyed resource cache and fans the
  * result out to the `page` and `topic` activities. Running the load inside an
  * activity transform keeps it on the settlement signal (server renders and
- * hydration swaps wait for it), and the stable `page-content:` key makes the
- * values capturable by `dehydrate()` and primeable on the client.
+ * hydration swaps wait for it), and the stable `page-listing:` and
+ * `page-content:` keys make the values capturable by `dehydrate()` and primeable on the client.
  */
 // Keys this window has successfully loaded — mirrors the resource cache
 // (which core doesn't expose a peek for) so the skeleton reset above only
 // fires when a real fetch is coming.
 const loadedKeys = new Set<string>();
-
-/**
- * Builds the resource-cache key for one page + topic load — the same key
- * `dehydrate` captures and the prerender pass validates.
- */
-export const pageContentResourceKey = (pageSlug: string, topicSlug: string) =>
-    `page-content:${pageSlug}:${topicSlug}`;
 
 export const pageContent = activity<
     PageContent | ContentLoadFailure | undefined,
@@ -71,9 +80,18 @@ export const pageContent = activity<
     }
 
     try {
-        const data = await resource(resourceKey, () =>
-            fetchPageContent(pageSlug, topicSlug)
-        );
+        // Two resources, so a listing change and a topic change each
+        // refresh only what reads them.
+        const [listing, topicBody] = await Promise.all([
+            resource(pageListingResourceKey(pageSlug), () =>
+                fetchListing(pageSlug)
+            ),
+            resource(resourceKey, () => fetchTopic(topicSlug))
+        ]);
+        const data: PageContent = {
+            page: listing,
+            topic: topicBody ?? undefined
+        };
 
         loadedKeys.add(resourceKey);
 

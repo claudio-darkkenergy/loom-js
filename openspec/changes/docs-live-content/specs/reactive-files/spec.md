@@ -19,7 +19,7 @@ The server handler SHALL answer a reactive file's path by running its function, 
 
 #### Scenario: Served with tags
 
-- **WHEN** `/llms.txt` is declared with the keys `docs:listing` and `page:a` and is requested
+- **WHEN** `/llms.txt` is declared with the keys `page-listing:/docs` and `page:a` and is requested
 - **THEN** the response has the declared content type, `public, max-age=0, s-maxage=31536000`, and the tags of both keys plus the build tag
 
 #### Scenario: Function throws

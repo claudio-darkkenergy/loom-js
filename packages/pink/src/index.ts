@@ -1,5 +1,6 @@
 export * from './behaviors/pink-copy-to-clipboard';
 export * from './components/pink-action-bar';
+export * from './components/pink-alert';
 export * from './components/pink-avatar';
 export * from './components/pink-avatar-group';
 export * from './components/pink-code-panel';

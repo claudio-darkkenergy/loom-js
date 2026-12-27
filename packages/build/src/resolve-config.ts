@@ -4,9 +4,11 @@ import type {
     LoomConfigExport,
     Mode,
     PrerenderOptions,
+    ReactiveFile,
     ResolveOptions,
     ResolvedConfig
 } from './config';
+import { validateReactiveFiles } from './reactive-files';
 import { validateRenderOptions } from './render-modes';
 import path from 'node:path';
 
@@ -72,6 +74,10 @@ export const resolveConfig = async (
             "[loom] `adapter` is not an adapter object. If it is an adapter package's function, call it."
         );
     }
+
+    validateReactiveFiles(
+        config.prerender?.files as Record<string, ReactiveFile> | undefined
+    );
 
     const render = validateRenderOptions(config.render);
 

@@ -6,7 +6,17 @@
 import { injectPrerender } from '@loom-js/core/server';
 
 import { changeTags, responseTags } from './cache-tags';
-import type { PrerenderBundle, PrerenderOutput, RouteMeta } from './config';
+import type {
+    PrerenderBundle,
+    PrerenderOutput,
+    ReactiveFile,
+    RouteMeta
+} from './config';
+import {
+    contentVersion,
+    VERSION_HEADER,
+    withVersionMeta
+} from './content-version';
 import {
     classOf,
     extractHole,
@@ -18,6 +28,7 @@ import {
 } from './holes';
 import { islandStateKeys, toIslandShell } from './islands';
 import type { RenderManifest } from './manifest';
+import { changedFilesOf } from './reactive-files';
 import {
     describeVisitRead,
     matchRule,
@@ -40,6 +51,8 @@ export interface HandlerOptions {
     ) => RouteMeta | undefined | Promise<RouteMeta | undefined>;
     /** A fresh DOM window per render. */
     createWindow: () => object;
+    /** `prerender.files` from the config, by path. */
+    files?: Record<string, ReactiveFile>;
     /** `prerender.setup` from the config, run once before the first render. */
     setup?: (bundle: PrerenderBundle) => void | Promise<void>;
     /** Pristine shells by configured route. */
@@ -116,6 +129,7 @@ export const createHandler = ({
     bundle,
     createWindow,
     env,
+    files,
     manifest,
     meta,
     setup,
@@ -207,6 +221,7 @@ export const createHandler = ({
                 'content-type': 'text/html; charset=utf-8'
             };
             const visitReads = reads?.visit ?? [];
+            let body = html;
 
             if (isServer) {
                 headers['cache-control'] = 'private, no-store';
@@ -220,12 +235,17 @@ export const createHandler = ({
             } else {
                 headers['cache-control'] = SHARED_CACHE;
                 headers['cache-tag'] = responseTags(
-                    keysOf(reads?.resources),
+                    shellKeys,
                     manifest.build
                 ).join(',');
+                headers[VERSION_HEADER] = contentVersion(
+                    output.state,
+                    shellKeys
+                );
+                body = withVersionMeta(html, headers[VERSION_HEADER]);
             }
 
-            return new Response(html, { headers, status: 200 });
+            return new Response(body, { headers, status: 200 });
         } catch (error) {
             console.error(`[loom] rendering ${path} failed:`, error);
 
@@ -287,6 +307,10 @@ export const createHandler = ({
                     keysOf(hole.resources),
                     manifest.build
                 ).join(',');
+                headers[VERSION_HEADER] = contentVersion(
+                    output.state,
+                    keysOf(hole.resources)
+                );
             }
 
             return new Response(
@@ -301,6 +325,30 @@ export const createHandler = ({
                 `[loom] rendering fragment ${pathname} failed:`,
                 error
             );
+
+            return new Response('Internal Server Error', {
+                headers: { 'cache-control': 'no-store' },
+                status: 500
+            });
+        }
+    };
+
+    const renderFile = async (path: string, render: ReactiveFile) => {
+        try {
+            await setupOnce();
+
+            const { body, keys, type } = await render(bundle);
+
+            return new Response(body, {
+                headers: {
+                    'cache-control': SHARED_CACHE,
+                    'cache-tag': responseTags(keys, manifest.build).join(','),
+                    'content-type': type
+                },
+                status: 200
+            });
+        } catch (error) {
+            console.error(`[loom] rendering ${path} failed:`, error);
 
             return new Response('Internal Server Error', {
                 headers: { 'cache-control': 'no-store' },
@@ -329,13 +377,21 @@ export const createHandler = ({
         }
 
         try {
+            // A source reads content through what `setup` configures.
+            await setupOnce();
+
             const keys = Array.from(new Set(await changeSource(request)));
             const changed = new Set(keys);
-            const routes = Object.entries(manifest.routes)
-                .filter(([, { dependencies }]) =>
-                    dependencies.resources.some(({ key }) => changed.has(key))
-                )
-                .map(([route]) => route);
+            const routes = [
+                ...Object.entries(manifest.routes)
+                    .filter(([, { dependencies }]) =>
+                        dependencies.resources.some(({ key }) =>
+                            changed.has(key)
+                        )
+                    )
+                    .map(([route]) => route),
+                ...changedFilesOf(manifest.files, changed)
+            ];
 
             return json(200, { keys, routes, source, tags: changeTags(keys) });
         } catch (error) {
@@ -358,6 +414,12 @@ export const createHandler = ({
 
             if (path.startsWith(FRAGMENT_PREFIX)) {
                 return renderFragment(request, path);
+            }
+
+            const renderFileOf = manifest.files?.[path] && files?.[path];
+
+            if (renderFileOf) {
+                return renderFile(path, renderFileOf);
             }
 
             const mode = modeOf(path);

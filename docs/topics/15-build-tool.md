@@ -218,6 +218,13 @@ export default defineConfig<Bundle>({
         },
         artifacts: ({ outDir }) =>
             writeFile(path.join(outDir, 'robots.txt'), 'User-agent: *\nAllow: /'),
+        files: {
+            '/feed.xml': async (bundle) => ({
+                body: await bundle.renderFeed(),
+                keys: ['posts:listing'],
+                type: 'application/rss+xml'
+            })
+        },
         preloadFonts: true
     }
 });
@@ -228,6 +235,7 @@ export default defineConfig<Bundle>({
 - `validate(route, { html, state }, bundle)` throws to fail the build for a route whose output is not what the app expects — a missing title, a resource key absent from the state.
 - `meta(route, { html, state }, bundle)` returns the route's own `{ title, description }`. Routes share their section's shell, so without it every `/docs/*` page carries the `/docs` title. The tool writes `title` into `<title>` and `og:title`, and `description` into `<meta name="description">` and `og:description`, escaped. A field you leave out keeps the shell's value, and Open Graph tags are only rewritten where the shell already has them.
 - `artifacts({ outDir, bundle, mode })` writes the files you generate from the bundle — sitemaps, feeds, a search index. It runs in every command, after the routes are written when they are rendered. `mode` is the mode the bundle was built in, if you want to skip costly work in dev.
+- `files` maps exact paths to functions that render a file from the bundle, as [reactive files](#reactive-files). Use it instead of `artifacts` for a file built from content that changes between deploys.
 - `preloadFonts` preloads every `.woff2` the build emitted from the shells' `<head>`; fonts are otherwise only discoverable through CSS `url()`s, which puts their download after first paint.
 
 What the pipeline does with them:
@@ -236,7 +244,7 @@ What the pipeline does with them:
 2. Runs `setup`, then `routes`. Routes set to `client` are dropped here.
 3. Preserves the pristine shells: the root shell is copied to `shell.html` (the SPA fallback a host rewrites unknown paths to), and a section's shell beside its own `index.html` when that section route is itself rendered. Font preloads go into the shells here.
 4. Renders each route against a fresh DOM window into the shell of its longest configured route prefix — `/docs/a` uses the `/docs` shell. The output is sanity-checked (markup present, state parses), the route's [render mode](#render-modes) is selected, and `validate` runs. For a `static` route, `meta` rewrites the head, `injectPrerender` fills the two slots and `<route>/index.html` is written. Other modes write no public file.
-5. Writes `server/manifest.json`, and `server/handler.js` when a route or rule renders on request.
+5. Renders each of `files` once to check it, then writes `server/manifest.json`, and `server/handler.js` when a route, rule or file renders on request.
 6. Runs `artifacts`.
 
 Anything a hook throws fails the build. A route whose data never lands is not an error on its own — `renderToString` serializes what has settled and warns — so `validate` is where you turn "the title must be in the markup" or "this key must be in the state" into a failed build rather than a shipped skeleton. The result is the page shape [Client Hydration](/docs/hydration) expects: markup in the app root, state in the script slot, and a boot that primes then hydrates.
@@ -245,12 +253,12 @@ Anything a hook throws fails the build. A route whose data never lands is not an
 
 Which hooks run where:
 
-| Command | `setup` | `routes`, `validate`, `meta`, render | `artifacts` |
-| --- | --- | --- | --- |
-| `loom build` (production), `loom prerender` | ✅ | ✅ | ✅ |
-| `loom build --mode development` | ✅ | — | ✅ |
-| `loom dev` | ✅ | — | ✅ |
-| `loom dev --prerender` | ✅ | ✅ | ✅ |
+| Command | `setup` | `routes`, `validate`, `meta`, render | `artifacts` | `files` |
+| --- | --- | --- | --- | --- |
+| `loom build` (production), `loom prerender` | ✅ | ✅ | ✅ | checked, served by the handler |
+| `loom build --mode development` | ✅ | — | ✅ | written to `outDir` |
+| `loom dev` | ✅ | — | ✅ | written to `outDir` |
+| `loom dev --prerender` | ✅ | ✅ | ✅ | written to `outDir` |
 
 `loom dev` runs the hooks on start, after every successful rebuild, and when you type `r` and Enter in its terminal. Use `r` when content changed but no source did, such as an edit in your CMS. Runs never overlap: a rebuild that lands mid-run queues one more run. Each run loads a fresh copy of the bundle and re-reads the config, so hook edits take effect on the next run without a restart.
 
@@ -312,14 +320,16 @@ Component names in reasons come from each component's display name: its `name` o
 
 ### The server handler
 
-When any route or rule is `server` or `reactive`, or any route has a [hole](#holes-and-fragments), the build emits `server/handler.js`, an ES module whose default export has `fetch(request)`. It bundles the prerender entry, your config's `setup` and `meta` hooks, the shells, the manifest and linkedom, so it needs no `node_modules` at runtime. It runs `setup` once before its first render.
+When any route or rule is `server` or `reactive`, or any route has a [hole](#holes-and-fragments), the build emits `server/handler.js`, an ES module whose default export has `fetch(request)`. It bundles the prerender entry, your config's `setup`, `meta` and `files`, the shells, the manifest and linkedom, so it needs no `node_modules` at runtime. It runs `setup` once, before its first render or change source.
 
-The handler answers only `server` and `reactive` paths, `/_loom/changes/<source>` and `/_loom/fragment/*`. Everything else is a 404, so your host serves static files and the shell fallback itself. Reactive routes are never written as files, because a host serves files before functions.
+Because the handler bundles your config, the config's top level runs in the handler too, away from your project's files. Read files inside the hooks that need them, or on first use, rather than at the top of `loom.config.ts`. The same goes for data the handler reads: a client that keeps responses in memory for the life of the process will render old content after a change, so have it fetch on every render.
+
+The handler answers only `server` and `reactive` paths, reactive files, `/_loom/changes/<source>` and `/_loom/fragment/*`. Everything else is a 404, so your host serves static files and the shell fallback itself. Reactive routes are never written as files, because a host serves files before functions.
 
 | Response | `Cache-Control` |
 | --- | --- |
 | `server` | `private, no-store` |
-| `reactive` | `public, max-age=0, s-maxage=31536000`, plus `Cache-Tag` |
+| `reactive`, and reactive files | `public, max-age=0, s-maxage=31536000`, plus `Cache-Tag` |
 | A render that throws (500) | `no-store` |
 
 A `server` render gets the visitor's request. A `reactive` render gets the URL only, so nothing about one visitor ends up in a page the CDN shares. A `server` route always renders whole, without holes. If a reactive render records a visit read outside its holes anyway (on a path no probe covered, for example), the response is served `no-store` and the read is logged, so you can make that route `server`.
@@ -359,7 +369,27 @@ Each reactive response's `Cache-Tag` comes from its own render: one tag per reso
 
 Map events to keys generously. A source that reports too few keys leaves pages stale until the next deploy. Publishing a new docs topic changes the listing every docs page reads through its nav, so every docs page is purged, which is correct.
 
-`loom serve` runs the whole loop locally. It serves files, then the handler, then the root shell, caches reactive responses in memory by path, and purges the ones whose tags an authorized changes response reports. Point a test webhook at it, publish, and watch exactly the affected pages render again.
+### Content versions
+
+Each reactive page carries its content version, a hash of the resource values it read outside its holes. It is sent as the `Loom-Version` response header and written into the page as `<meta name="loom-version">`. Shared fragments carry the header too. A render with the same content has the same version, so a purge that changed nothing a page shows leaves its version alone. [`watchVersion`](/docs/hydration#watching-for-new-content) compares the two to tell an open page that a newer version is served.
+
+### Reactive files
+
+`prerender.files` serves files rendered from content, such as a search index, a feed or `llms.txt`, the way reactive pages are served. Each key is an exact path, and each function returns the `body`, its `type` and the resource `keys` it read:
+
+```ts
+files: {
+    '/static/search/index.json': async (bundle) => ({
+        body: JSON.stringify(await bundle.searchEntries()),
+        keys: ['docs:listing', ...(await bundle.topicKeys())],
+        type: 'application/json'
+    })
+}
+```
+
+A production build renders each file once, so a file that throws fails the build, and records its keys in the manifest. It writes no file: the handler renders it on request, tags it with its keys and purges it with them. Development builds and `loom dev` write each file into `outDir` after `artifacts`. A path can't be a route, be covered by a `render.routes` pattern, start with `/_loom/`, or be a file the build already writes, because a host serves files before functions.
+
+`loom serve` runs the whole loop locally. It serves files, then the handler, then the root shell, caches reactive responses in memory by path (a `HEAD` is answered from the same entry), and purges the ones whose tags an authorized changes response reports. Point a test webhook at it, publish, and watch exactly the affected pages render again.
 
 ## Holes and fragments
 
@@ -480,7 +510,7 @@ export default defineConfig({
 
 A production `loom build` or `loom prerender` then also writes `.vercel/output`, which Vercel deploys as is. It holds the public files, plus one function when something renders on request. An app whose routes are all `static` with no holes deploys as files only. Development builds, `loom dev` and `loom serve` ignore the adapter. Add `.vercel` to your `.gitignore`.
 
-Requests route as in `loom serve`: a file if there is one, then the function for `server` and `reactive` paths, fragments and content changes, then the root shell. Files with a content hash in their name are cached forever.
+Requests route as in `loom serve`: a file if there is one, then the function for `server` and `reactive` paths, reactive files, fragments and content changes, then the root shell. Files with a content hash in their name are cached forever.
 
 Vercel's CDN processes neither SSI nor ESI, so `render.stitch` must be `'client'`, the default. Any other value fails the build.
 
@@ -505,11 +535,11 @@ A purge marks pages as old rather than deleting them. The first visit after a pu
 
 Watch for a CMS that has its own CDN. Its webhook can arrive before that CDN has the new content, and the page then renders from the old content and is cached again, with no later change to purge it. Have the data source read uncached content when it renders on request.
 
-Each deployment starts with an empty cache, so a deploy needs no purge.
+A deployment starts with its enumerated reactive routes cached: the adapter writes each one's build-time render as its first cached response, so no visitor waits for a render after a deploy. Paths only a `reactive` pattern covers, such as a topic published after the deploy, render on their first request. A deployment's cache starts fresh, so a deploy needs no purge.
 
 ### Other hosts
 
-An adapter is an object with a `name`, the `stitch` modes its host can serve, and an `adapt(context)` function that runs once, after everything else in a production build. The context has the public `files` (each with whether its name is content-hashed), the `manifest`, the `handlerFile` when there is one, the `fallbackShell` for unknown paths, and a `bundle` function that packs a module and its dependencies into one file for Node. `Adapter` and `AdapterContext` are exported from `@loom-js/build`.
+An adapter is an object with a `name`, the `stitch` modes its host can serve, and an `adapt(context)` function that runs once, after everything else in a production build. The context has the public `files` (each with whether its name is content-hashed), the `manifest`, the `handlerFile` when there is one, with a `render(path)` function that answers a path through it as an anonymous first request would, the `fallbackShell` for unknown paths, and a `bundle` function that packs a module and its dependencies into one file for Node. `Adapter` and `AdapterContext` are exported from `@loom-js/build`.
 
 The build bundles `loom.config.ts` into the server handler, so an adapter's main module should import only Node builtins. Put code that needs the host's SDK in a separate file and pass it to `bundle`.
 

@@ -10,6 +10,7 @@ import {
     runSetup,
     type PrerenderStep
 } from './prerender';
+import { writeReactiveFiles } from './reactive-files-output';
 import { resolveConfig } from './resolve-config';
 import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 
@@ -59,6 +60,7 @@ export const runDevPrerender = async ({
 
         onStep('artifacts');
         await runArtifacts(resolved, bundle);
+        await writeReactiveFiles(resolved, bundle);
 
         return { ok: true, routeCount };
     } catch (error) {

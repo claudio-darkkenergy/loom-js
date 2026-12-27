@@ -23,8 +23,8 @@ export const useDocsLayout = (onUnmounted?: (teardown: () => void) => void) => {
 
     const teardowns: Unsubscriber[] = [
         useDefaultTopicRedirect('/docs/getting-started', RoutePath.Docs),
-        // Page + topic data: one request per docs navigation, and only on
-        // the docs route.
+        // Listing + topic data, only on the docs route: the listing loads
+        // once, then one request per topic.
         watchRoute(({ value: routeValue }) => {
             if (routeValue.matchedRoute === RoutePath.Docs) {
                 usePageContent(DOCS_PAGE_SLUG, routeValue.params.topic);

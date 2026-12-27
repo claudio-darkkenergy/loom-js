@@ -11,6 +11,7 @@ const pkg = JSON.parse(readFileSync('./package.json', 'utf8'));
 // Delete old typings to avoid issues
 for (const typings of [
     'dist/devtools.d.ts',
+    'dist/freshness.d.ts',
     'dist/index.d.ts',
     'dist/islands.d.ts',
     'dist/precompile.d.ts',
@@ -49,6 +50,7 @@ const rollupConfig = [
     {
         input: {
             devtools: './src/devtools.ts',
+            freshness: './src/freshness.ts',
             index: './src/index.ts',
             islands: './src/islands.ts',
             precompile: './src/precompile.ts',
@@ -88,6 +90,11 @@ const rollupConfig = [
     {
         input: './dist/typings/devtools.d.ts',
         output: { file: pkg.exports['./devtools'].types, format: 'es' },
+        plugins: [dts()]
+    },
+    {
+        input: './dist/typings/freshness.d.ts',
+        output: { file: pkg.exports['./freshness'].types, format: 'es' },
         plugins: [dts()]
     },
     {

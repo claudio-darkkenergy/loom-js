@@ -1,3 +1,4 @@
+import { CONTENTFUL_DELIVERY_TAG } from '../../utils/contentful-cache-tag.js';
 import { edgeRequest, edgeResponse } from '../../utils/edge/index.js';
 
 export const config = {
@@ -60,9 +61,14 @@ export default async function handler(req: Request) {
             // Delivery API responses are shared-cacheable at the CDN (the
             // cache key is the full URL, so each distinct `q` caches on its
             // own); Preview API responses must always be fetched fresh.
-            'Cache-Control': isPreview
-                ? 'no-store'
-                : 'public, s-maxage=300, stale-while-revalidate=86400'
+            // The tag lets `/api/contentful/purge` invalidate them together.
+            ...(isPreview
+                ? { 'Cache-Control': 'no-store' }
+                : {
+                      'Cache-Control':
+                          'public, s-maxage=300, stale-while-revalidate=86400',
+                      'Vercel-Cache-Tag': CONTENTFUL_DELIVERY_TAG
+                  })
         }
     );
 }

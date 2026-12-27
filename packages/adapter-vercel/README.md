@@ -14,9 +14,8 @@ npm i -D @loom-js/adapter-vercel
 
 ```ts
 // loom.config.ts
-import { defineConfig } from '@loom-js/build';
-
 import { vercel } from '@loom-js/adapter-vercel';
+import { defineConfig } from '@loom-js/build';
 
 export default defineConfig({
     adapter: vercel(),

@@ -3,14 +3,17 @@
 // delivery/preview mode instead of silently diverging from it.
 export const previewArg = `$isPreview: Boolean = ${__CTF_IS_PREVIEW__}`;
 
-// A page's listing (side nav) and topic body share one document so a page
-// navigation costs a single request.
-export const pageContentBySlugs = `
+// A page's listing (side nav) and a topic body are separate documents, so
+// each is cached and refreshed on its own; navigation reuses the listing.
+export const pageListingBySlug = `
     pageCollection(limit: 1, preview: $isPreview, where: { slug: $pageSlug }) {
         items {
             ...shortPageFields
         }
     }
+`;
+
+export const topicBySlug = `
     contentCollection(limit: 1, preview: $isPreview, where: { slug: $topicSlug }) {
         items {
             ...contentFields

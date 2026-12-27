@@ -185,7 +185,8 @@ export const serve = async (
         }
 
         const { pathname } = new URL(request.url);
-        const cached = request.method === 'GET' && cache.get(cacheKey);
+        const isRead = request.method === 'GET' || request.method === 'HEAD';
+        const cached = isRead && cache.get(cacheKey);
 
         if (cached) {
             return {
@@ -194,7 +195,13 @@ export const serve = async (
             };
         }
 
-        const handled = await handler.fetch(request);
+        // A HEAD miss renders as a GET and fills the cache, as a CDN's does;
+        // Node sends no body for a HEAD.
+        const handled = await handler.fetch(
+            request.method === 'HEAD'
+                ? new Request(request, { method: 'GET' })
+                : request
+        );
         const isLoomPath =
             pathname.startsWith(CHANGES_PREFIX) ||
             pathname.startsWith(FRAGMENT_PREFIX);
@@ -213,7 +220,7 @@ export const serve = async (
         if (pathname.startsWith(CHANGES_PREFIX) && handled.status === 200) {
             purge((JSON.parse(body.toString()) as { tags: string[] }).tags);
         } else if (
-            request.method === 'GET' &&
+            isRead &&
             handled.status === 200 &&
             /s-maxage=/.test(handled.headers.get('cache-control') ?? '')
         ) {

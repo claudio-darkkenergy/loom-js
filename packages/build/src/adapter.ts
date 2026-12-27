@@ -4,12 +4,14 @@ import { build as esbuildBuild } from 'esbuild';
 
 import type { CopyAsset, ResolvedConfig, StitchMode } from './config';
 import { copyAssetsOf } from './esbuild-options';
+import type { ServerHandler } from './handler-runtime';
 import { MANIFEST_FILE, type RenderManifest } from './manifest';
 import { ROOT_SHELL_FILE } from './prerender';
 import { HANDLER_FILE, NODE_MODULE_OPTIONS } from './server-handler';
 import { PRERENDER_ENTRY_NAME } from './template';
 import { access, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 /** Turns a finished production build into one host's own output. */
 export interface Adapter {
@@ -40,6 +42,12 @@ export interface AdapterContext {
     manifest?: RenderManifest;
     /** The absolute path of `server/handler.js`, when a path renders on request. */
     handlerFile?: string;
+    /**
+     * Renders a path through the build's server handler, without visitor
+     * headers, as a deployment's first request for it would. Present with
+     * `handlerFile`.
+     */
+    render?: (path: string) => Promise<Response>;
     /** The shell unknown paths get, relative to `outDir`. */
     fallbackShell: string;
     /** Bundles one ES module for Node, dependencies included. */
@@ -135,9 +143,26 @@ const bundle: AdapterContext['bundle'] = async ({
     });
 };
 
+// Imports the handler on the first render only, so adapters that never
+// render don't load it.
+const renderWith = (handlerFile: string) => {
+    let handler: Promise<ServerHandler> | undefined;
+
+    return async (route: string) => {
+        handler ??= import(pathToFileURL(handlerFile).href).then(
+            (module: { default: ServerHandler }) => module.default
+        );
+
+        return (await handler).fetch(
+            new Request(new URL(route, 'https://loom.invalid'))
+        );
+    };
+};
+
 const contextOf = async (config: ResolvedConfig): Promise<AdapterContext> => {
     const { outDir, root } = config;
     const handlerFile = path.join(outDir, HANDLER_FILE);
+    const hasHandler = await exists(handlerFile);
 
     return {
         bundle,
@@ -145,13 +170,14 @@ const contextOf = async (config: ResolvedConfig): Promise<AdapterContext> => {
             ? ROOT_SHELL_FILE
             : 'index.html',
         files: await publicFilesOf(config),
-        handlerFile: (await exists(handlerFile)) ? handlerFile : undefined,
+        handlerFile: hasHandler ? handlerFile : undefined,
         manifest: config.prerender
             ? (JSON.parse(
                   await readFile(path.join(outDir, MANIFEST_FILE), 'utf8')
               ) as RenderManifest)
             : undefined,
         outDir,
+        ...(hasHandler ? { render: renderWith(handlerFile) } : {}),
         root
     };
 };

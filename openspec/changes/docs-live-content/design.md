@@ -23,6 +23,27 @@ The user chose (2026-12-24): every page view stays fast, accepting that one stal
 - Version signals for holes. A shared fragment carries a version, but the watcher only checks pages.
 - Draft previews. Preview stays a local opt-in.
 
+## Spike results
+
+Checked on a preview of a throwaway project (`loom-live-spike`, 24 December 2026, CLI 69.10.0, `nodejs24.x`), with two prerender paths and one plain function path, all backed by one function:
+
+| Question                                                                | Answer                                                                                                                                                                                                           |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Is a prerender fallback served on the first request?                    | Yes: `PRERENDER` without running the function, then `HIT`.                                                                                                                                                       |
+| Can many prerender paths share one function?                            | Yes: each `<path>.func` is a symlink to the one function directory.                                                                                                                                              |
+| Does a tag purge reach an edge function's cached response?              | Yes. After `invalidateByTag`, the next request was `STALE`. After `dangerouslyDeleteByTag`, it waited for a fresh response (`REVALIDATED`).                                                                      |
+| Does `invalidateByTag` purge a fallback by the tag in `initialHeaders`? | Yes: the next request is `STALE` and starts a render, the one after is the new page. The other path stayed a `HIT` on its fallback.                                                                              |
+| Does a re-rendered page keep its tag?                                   | Yes: a second purge of the same tag gave `STALE`, then a newer render.                                                                                                                                           |
+| Is `HEAD` answered from the cache?                                      | Yes. On a prerender path `HEAD` shares the `GET` entry, and a `HEAD` that finds it stale starts a `GET` render. On a plain function path `HEAD` and `GET` are cached separately, and one purge marks both stale. |
+
+The finished adapter on a second preview of the same project (build's `render-app` fixture plus a reactive file): `/docs/a` and `/docs/b` answered their first requests from their seeded fallbacks (`PRERENDER`), a `HEAD` shared the entry, `/feed.txt` went to the function and was cached, and a change to `page:a` re-rendered `/docs/a` and `/feed.txt` only. The re-rendered page kept its `Loom-Version`, because its content was unchanged.
+
+The local loop (task 7.6, `loom serve` with Contentful's Management API, version poll and proxy purge stubbed) found three problems, all fixed:
+
+- The docs config read core's `package.json` at its top level, which the bundled handler runs away from `node_modules`. Seeding imports the handler at build, so the build failed before a deploy could.
+- `@loom-js/utils`' `request` kept every response for the life of the process, so a warm handler re-rendered a purged page from old content. It gained `memoize: false`, which the server transport uses.
+- `loom serve` rendered every `HEAD` and cached none, unlike a CDN; it now answers `HEAD` from the `GET` entry.
+
 ## Decisions
 
 ### D1. The version is a hash of what the render read
@@ -39,6 +60,7 @@ A new entry, `@loom-js/core/freshness`, exports `watchVersion({ onNewVersion, in
 - When `location.pathname + location.search` differs from the last baseline, the next served version becomes the new baseline without a callback. This needs no coupling to the router.
 - A URL whose response has no version is not checked again until the URL changes.
 - After a purge, the first check gets the stale page (and starts the background render); a later check gets the new version. One interval of delay is acceptable.
+- On Vercel (spike), enumerated pages share one cache entry between `HEAD` and `GET`. A path only a pattern covers, such as a topic published after the deploy, has a separate `HEAD` entry: its first check costs one render, and a purge marks both stale.
 - **Alternatives:** server-sent events need a long-lived function per open tab, which serverless hosts bill for and cut off. A separate `/_loom/version` endpoint needs its own cache entry and renders on its own misses.
 
 ### D3. Reactive files live under `prerender.files`
@@ -48,7 +70,7 @@ prerender: {
     files: {
         '/llms.txt': async (bundle) => ({
             body: llmsIndex(await bundle.docsSite()),
-            keys: ['docs:listing', ...topicKeys],
+            keys: ['page-listing:/docs', ...topicKeys],
             type: 'text/plain; charset=utf-8'
         })
     }
@@ -63,7 +85,7 @@ The docs app's `artifacts` hook then has nothing left to write and is removed.
 
 The probe already renders every enumerated route at build time. The build hands those renders to the adapter (a new `prerendered` field on `AdapterContext`: path, HTML, headers), and the Vercel adapter writes each enumerated reactive route as a prerender function (Build Output API `.prerender-config.json` plus a fallback file, `expiration: false`) backed by the one handler function. The first request on a new deployment gets the fallback at once.
 
-**Spike first (task 1):** confirm that a prerender function's fallback is served on the first request, that `invalidateByTag` purges it by the tags in its headers, and that many prerender paths can share one function. **If any fails:** keep the plain function routes, and warm the cache after each production deployment instead: a GitHub Actions job on `deployment_status` requests every enumerated route from the manifest. That leaves a short window after a deploy in which a visitor can hit an unwarmed page.
+The spike confirmed all three parts: fallbacks serve on the first request, `invalidateByTag` purges them by the `Vercel-Cache-Tag` in `initialHeaders`, and the paths share one function through symlinked `.func` directories. Each prerender config sets `bypassToken` from a random value per build. Paths only a pattern covers stay plain function routes.
 
 ### D5. The change source waits for the Delivery API
 
@@ -74,19 +96,23 @@ The Contentful webhook body is the entry with its `sys.revision`, and the `X-Con
 
 ### D6. The proxy is purged by the change source, not a second webhook
 
-`services` tags every delivery response with `Vercel-Cache-Tag: contentful-delivery` and gets `POST /api/contentful/purge`, authorized by `CONTENTFUL_PURGE_SECRET`, which calls `invalidateByTag('contentful-delivery')`. `invalidateByTag` only reaches the project it runs in, so the docs function cannot purge `services` itself. The change source calls the endpoint after D5's confirmation. A second Contentful webhook could purge the proxy before the Delivery API serves the new revision, and the proxy would re-cache the old one.
+`services` tags every delivery response with `Vercel-Cache-Tag: contentful-delivery` and gets `POST /api/contentful/purge`, authorized by `CONTENTFUL_PURGE_SECRET`, which calls `dangerouslyDeleteByTag('contentful-delivery')`. The proxy is deleted rather than invalidated: it serves only in-app navigation, and a stale answer there would show the old topic under a version the banner already treats as current. The cost is one request per cached query waiting for Contentful. Purges only reach the project it runs in, so the docs function cannot purge `services` itself. The change source calls the endpoint after D5's confirmation. A second Contentful webhook could purge the proxy before the Delivery API serves the new revision, and the proxy would re-cache the old one.
 
 ### D7. Mapping entries to keys
 
-- A topic entry maps to `page-content:docs:<slug>`.
-- The `/docs` page entry (the listing, `1voqtWKFf2dQZWLfpnOYgd`) maps to a new `docs:listing` key plus every topic key.
-- A topic publish whose title differs from the listing's current title also maps to `docs:listing`, because the side nav shows titles.
-- Every docs page reads `docs:listing` through its nav. Task 4.1 checks whether the nav is already inside `page-content`, and adds the key if not.
-- The search index and `llms-full.txt` declare `docs:listing` and every topic key. `llms.txt` declares `docs:listing` and every topic key too, because it carries each topic's lead.
+Each docs page reads two resources: `page-listing:/docs` (the side nav: groups, slugs and titles) and `page-content:/docs:<slug>` (the topic body). They used to be one query; the split lets each change refresh only what reads it, and in-app navigation reuses the listing.
 
-### D8. The banner is app code, on pink's sticky alert
+- A topic publish maps to its body key. It also maps to `page-listing:/docs` when its title or slug differs from its previous publish, read from the Management API's snapshots (`CTF_CMA_TOKEN`), or when it has no previous publish. A slug change adds the old slug's key.
+- A topic unpublish maps to its body key and the listing. The unpublish webhook carries no fields, so the slug comes from the Management API.
+- A `page` publish maps to that page's listing key.
+- Other content types and events map to nothing.
+- The search index and both llms files declare the listing key and every listed topic's key.
 
-`watchVersion` starts in the client bootstrap only. Its callback updates an activity that `PageLayout` renders as a banner with pink's `alert-sticky` styles: "This page has been updated." with Reload (`location.reload()`) and Dismiss. `role="status"` and a polite live region announce it. Dismissing records the version, so only a newer one shows it again. A pink component for it waits until a second app needs one.
+Contentful documents neither the publish payload's format nor the snapshot list's order, so the source reads the entry and its snapshots from the Management API and sorts snapshots by `createdAt` itself. Without `CTF_CMA_TOKEN` the source fails with a 500 and nothing is purged.
+
+### D8. The banner is app code, on pink's `PinkAlert`
+
+`watchVersion` starts in the client bootstrap only. Its callback updates an activity that `PageLayout` renders as a banner, a sticky `PinkAlert` (new in pink, covering Pink's four alert types and five states): "This page has been updated." with Reload (`location.reload()`) and Dismiss. `role="status"` and a polite live region announce it. Dismissing records the version, so only a newer one shows it again. The app owns the wording, the live region and the dismiss state; pink owns the markup.
 
 ### D9. Docs routes become reactive by rule
 
@@ -98,19 +124,18 @@ The Contentful webhook body is the entry with its `sys.revision`, and the `X-Con
 
 ## Risks / Trade-offs
 
-- **Prerender functions may not purge by tag** → D4's warm-up fallback. Decided by the spike before any adapter code.
-- **`HEAD` may not be served from Vercel's cache** → spike in task 1. Fallback: a `GET` with the same options, which still costs no render on a hit.
+- **A `HEAD` check on a path only a pattern covers renders once on its own** → one extra render per such path per purge. Topics published after a deploy are covered again by the next deploy's enumeration.
 - **One stale view per purge, plus one check interval before the banner** → accepted by the user.
 - **The 20-second wait costs function time on every publish** → a few seconds per publish, far less than a deploy.
 - **`llms-full.txt` renders every topic** → it renders only after a purge, in the background, while the old file is served.
-- **A title comparison that fails to fetch** → map to `docs:listing` anyway. Over-purging costs one background render per page.
+- **A Management API failure** (or no `CTF_CMA_TOKEN`) → the change answers 500 and nothing is purged, so nothing re-renders from a guess. Republishing the entry tries again.
 - **Contentful webhook retries are unverified** → the timeout path reports keys anyway, so a retry is never needed for correctness.
 
 ## Migration Plan
 
 1. Release `services`' tag and purge endpoint first: it is inert until called.
 2. Release build, core and adapter-vercel.
-3. Land the docs app changes. Set `LOOM_CHANGES_SECRET_CONTENTFUL`, `CONTENTFUL_PURGE_SECRET` and `CTF_SPACE_ID`/`CTF_TOKEN` (runtime) on `loom-js-loom`, `CONTENTFUL_PURGE_SECRET` on `loom-js-services`, and Node 24.x. Deploy.
+3. Land the docs app changes. Set `LOOM_CHANGES_SECRET_CONTENTFUL`, `CONTENTFUL_PURGE_SECRET`, `CTF_CMA_TOKEN` and `CTF_SPACE_ID`/`CTF_TOKEN` (runtime) on `loom-js-loom`, `CONTENTFUL_PURGE_SECRET` on `loom-js-services`, and Node 24.x. Deploy.
 4. Add the Contentful webhook to `/_loom/changes/contentful`, publish a test edit, and check its log shows 200 and the page refreshes. Then delete the deploy-hook webhook.
 
 **Rollback:** re-add the deploy-hook webhook and revert the docs app's config. The framework features stay; nothing else uses them.

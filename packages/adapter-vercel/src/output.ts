@@ -1,8 +1,10 @@
 // Writes `.vercel/output`, a Build Output API version 3 directory.
 import type { AdapterContext } from '@loom-js/build';
 
+import { writeJson } from './json-file';
 import { FUNCTION_NAME, vercelRoutes } from './routes';
-import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
+import { seedReactiveRoutes } from './seed';
+import { copyFile, mkdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -10,9 +12,6 @@ const NODE_RUNTIME = 'nodejs24.x';
 
 // `runtime.mjs` ships beside this module in `dist/`.
 const distDir = () => path.dirname(fileURLToPath(import.meta.url));
-
-const writeJson = (file: string, value: unknown) =>
-    writeFile(file, `${JSON.stringify(value, null, 4)}\n`);
 
 const copyPublicFiles = async (
     { files, outDir }: AdapterContext,
@@ -71,12 +70,14 @@ export const writeOutput = async (context: AdapterContext) => {
     await rm(outputDir, { force: true, recursive: true });
     await copyPublicFiles(context, path.join(outputDir, 'static'));
 
-    handlerFile &&
-        (await writeFunction(
+    if (handlerFile) {
+        await writeFunction(
             context,
             handlerFile,
             path.join(outputDir, `functions/${FUNCTION_NAME}.func`)
-        ));
+        );
+        await seedReactiveRoutes(context, path.join(outputDir, 'functions'));
+    }
 
     await writeJson(path.join(outputDir, 'config.json'), {
         routes: vercelRoutes({

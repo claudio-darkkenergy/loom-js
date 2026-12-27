@@ -16,6 +16,7 @@ import {
     mkdtemp,
     readdir,
     readFile,
+    readlink,
     writeFile
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -117,6 +118,84 @@ describe('a build with request-rendered routes', () => {
                 label
             );
         }
+    });
+
+    it('seeds each enumerated reactive route with its build-time render', async () => {
+        const { routes } = JSON.parse(
+            await readFile(
+                path.join(config.outDir, 'server/manifest.json'),
+                'utf8'
+            )
+        );
+        const reactive = Object.entries(routes)
+            .filter(([, { mode }]) => mode === 'reactive')
+            .map(([route]) => route);
+
+        assert.ok(reactive.includes('/docs/a'));
+
+        for (const route of reactive) {
+            const base = path.join(output, `functions${route}`);
+            const expected = await fetch(
+                `http://localhost:${server.port}${route}`
+            );
+            const prerenderConfig = JSON.parse(
+                await readFile(`${base}.prerender-config.json`, 'utf8')
+            );
+            const fallback = await readFile(
+                `${base}.prerender-fallback.html`,
+                'utf8'
+            );
+
+            assert.equal(
+                path.resolve(
+                    path.dirname(base),
+                    await readlink(`${base}.func`)
+                ),
+                path.join(output, 'functions/_loom.func'),
+                route
+            );
+            assert.equal(prerenderConfig.expiration, false, route);
+            assert.equal(
+                prerenderConfig.fallback,
+                `${path.basename(route)}.prerender-fallback.html`,
+                route
+            );
+            assert.ok(prerenderConfig.bypassToken.length >= 32, route);
+            assert.deepEqual(
+                prerenderConfig.initialHeaders,
+                {
+                    'content-type': expected.headers.get('content-type'),
+                    'loom-version': expected.headers.get('loom-version'),
+                    'vercel-cache-tag': expected.headers.get('cache-tag')
+                },
+                route
+            );
+            assert.deepEqual(
+                await summarize(
+                    new Response(fallback, {
+                        headers: {
+                            'content-type':
+                                prerenderConfig.initialHeaders['content-type']
+                        }
+                    })
+                ),
+                await summarize(expected),
+                route
+            );
+        }
+    });
+
+    it('leaves paths only a pattern covers to the function', async () => {
+        assert.equal(
+            await exists(path.join(output, 'functions/docs/new.func')),
+            false
+        );
+        assert.equal(
+            await exists(
+                path.join(output, 'functions/docs/new.prerender-config.json')
+            ),
+            false
+        );
     });
 
     it('gives each path the source its mode calls for', async () => {

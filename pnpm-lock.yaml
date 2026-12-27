@@ -327,6 +327,9 @@ importers:
         specifier: ^11.12.10
         version: 11.12.10(debug@4.4.3(supports-color@7.2.0))(supports-color@7.2.0)
     devDependencies:
+      '@loom-js/adapter-vercel':
+        specifier: workspace:*
+        version: link:../../packages/adapter-vercel
       '@loom-js/bench':
         specifier: workspace:*
         version: link:../bench

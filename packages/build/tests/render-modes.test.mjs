@@ -13,6 +13,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const {
     build,
     changeTags,
+    contentVersion,
     createHandler,
     keyTag,
     loadConfig,
@@ -352,6 +353,106 @@ describe('server handler', () => {
         assert.deepEqual(tags, responseTags(['page:a', 'nav:docs'], 'b1'));
     });
 
+    describe('content versions', () => {
+        const withState = (state) =>
+            createStub({
+                bundle: {
+                    prerenderRoute: async () => ({
+                        dependencies: {
+                            resources: [{ key: 'page:a' }, { key: 'nav:docs' }],
+                            visit: []
+                        },
+                        html: '<p>a</p>',
+                        state: JSON.stringify({ __loom: 1, state })
+                    })
+                }
+            }).handler;
+        const versionOf = async (handler, pathname = '/docs/a') =>
+            (await get(handler, pathname)).headers.get('loom-version');
+
+        it('versions a reactive page by the values it read', async () => {
+            const response = await get(
+                withState({ 'nav:docs': ['a', 'b'], 'page:a': 'A' }),
+                '/docs/a'
+            );
+            const version = response.headers.get('loom-version');
+
+            assert.equal(
+                version,
+                contentVersion(
+                    JSON.stringify({
+                        __loom: 1,
+                        state: { 'nav:docs': ['a', 'b'], 'page:a': 'A' }
+                    }),
+                    ['page:a', 'nav:docs']
+                )
+            );
+            assert.match(version, /^v-[a-z0-9]+$/);
+            assert.ok(
+                (await response.text()).includes(
+                    `<meta name="loom-version" content="${version}">`
+                )
+            );
+        });
+
+        it('gives equal values the same version, whatever their order', async () => {
+            assert.equal(
+                await versionOf(
+                    withState({ 'nav:docs': ['a'], 'page:a': { x: 1, y: 2 } })
+                ),
+                await versionOf(
+                    withState({ 'page:a': { y: 2, x: 1 }, 'nav:docs': ['a'] })
+                )
+            );
+        });
+
+        it('changes the version when a value it read changes', async () => {
+            assert.notEqual(
+                await versionOf(
+                    withState({ 'nav:docs': ['a'], 'page:a': 'A' })
+                ),
+                await versionOf(withState({ 'nav:docs': ['a'], 'page:a': 'B' }))
+            );
+        });
+
+        it('ignores values the page did not read, and the build id', () => {
+            const state = (extra) =>
+                JSON.stringify({
+                    __loom: 1,
+                    state: { 'page:a': 'A', ...extra }
+                });
+
+            assert.equal(
+                contentVersion(state({}), ['page:a']),
+                contentVersion(state({ 'user:me': 'x' }), ['page:a'])
+            );
+        });
+
+        it('gives server and uncached reactive responses no version', async (context) => {
+            context.mock.method(console, 'warn', () => {});
+
+            const { handler } = createStub();
+            const server = await get(handler, '/account');
+            const visitReader = createStub({
+                bundle: {
+                    prerenderRoute: async () => ({
+                        dependencies: {
+                            resources: [],
+                            visit: [{ name: 'cookie:session' }]
+                        },
+                        html: '<p>x</p>',
+                        state: '{}'
+                    })
+                }
+            }).handler;
+            const uncached = await get(visitReader, '/docs/a');
+
+            assert.equal(server.headers.get('loom-version'), null);
+            assert.doesNotMatch(await server.text(), /loom-version/);
+            assert.equal(uncached.headers.get('loom-version'), null);
+        });
+    });
+
     it('renders an unenumerated path under a reactive rule', async () => {
         const { handler } = createStub();
         const response = await get(handler, '/docs/new');
@@ -422,6 +523,31 @@ describe('server handler', () => {
             source: 'cms',
             tags: changeTags(['page:a', 'nav:docs'])
         });
+    });
+
+    it('runs setup once, after authorizing, before a change source', async () => {
+        const order = [];
+        const { calls, handler } = createStub({
+            bundle: {
+                changeSources: {
+                    shop: async () => {
+                        order.push(`source after ${calls.setup} setup`);
+
+                        return ['product:7'];
+                    }
+                }
+            }
+        });
+
+        await postChanges(handler, 'shop', 'cms-secret');
+        assert.equal(calls.setup, 0);
+
+        await postChanges(handler, 'shop', 'shop-secret');
+        await postChanges(handler, 'shop', 'shop-secret');
+        assert.deepEqual(order, [
+            'source after 1 setup',
+            'source after 1 setup'
+        ]);
     });
 
     it('converges sources on shared keys', async () => {
@@ -689,6 +815,23 @@ describe('loom serve', () => {
         assert.ok(!server.cachedPaths().includes('/locale'));
     });
 
+    it('answers HEAD from the cached GET, and caches a HEAD miss for the GET', async () => {
+        const head = (pathname) =>
+            fetch(`${base}${pathname}`, { method: 'HEAD' });
+        const first = await head('/docs/c');
+        const second = await head('/docs/c');
+        const page = await get('/docs/c');
+
+        assert.equal(first.headers.get('x-loom-cache'), null);
+        assert.equal(second.headers.get('x-loom-cache'), 'hit');
+        assert.equal(page.headers.get('x-loom-cache'), 'hit');
+        assert.equal(
+            second.headers.get('loom-version'),
+            page.headers.get('loom-version')
+        );
+        assert.match(await page.text(), /<h1>\/docs\/c<\/h1>/);
+    });
+
     it('re-renders only the pages a change touches', async () => {
         const firstA = await (await get('/docs/a')).text();
 
@@ -698,6 +841,7 @@ describe('loom serve', () => {
 
         assert.equal(cachedA.headers.get('x-loom-cache'), 'hit');
         assert.equal(await cachedA.text(), firstA);
+        assert.match(cachedA.headers.get('loom-version'), /^v-/);
 
         const change = await fetch(`${base}/_loom/changes/cms`, {
             body: JSON.stringify({ keys: ['page:a'] }),
