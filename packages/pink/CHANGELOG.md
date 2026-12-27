@@ -1,5 +1,11 @@
 # @loom-js/pink
 
+## 0.11.0
+
+### Minor Changes
+
+- 436fa6e: New `PinkAlert`: Pink's alert in its four types (`inline`, `standalone`, `action`, `sticky`) and five states (default, `info`, `success`, `warning`, `danger`). `children` is the message, with an optional `title`, `buttons`, `icon` and a dismiss button through `onDismiss`. `titleIs` sets the title's element.
+
 ## 0.10.6
 
 ### Patch Changes

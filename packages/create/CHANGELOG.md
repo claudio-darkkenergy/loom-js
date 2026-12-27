@@ -1,5 +1,11 @@
 # @loom-js/create
 
+## 0.1.11
+
+### Patch Changes
+
+- 436fa6e: Scaffolds the new `@loom-js/core` and `@loom-js/build` minor ranges.
+
 ## 0.1.10
 
 ### Patch Changes
