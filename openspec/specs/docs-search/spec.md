@@ -41,7 +41,7 @@ A `Cmd+K` (Apple) or `Ctrl+K` keydown on the window SHALL open the palette when 
 
 ### Requirement: The build emits a static docs search index
 
-The build tool's `artifacts` hook SHALL write `/static/search/index.json` from the same Contentful listing and topic entries the pages render, so both the production build and `loom dev` serve it: one entry per listed topic lead (`anchor: ''`) and one per h2/h3 section, each carrying `slug`, `title`, `group`, `heading`, `anchor`, `level` and the section's plain-text prose (paragraphs, lists, quotes, table cells, inline code — fenced code blocks excluded). Section anchors SHALL equal the ids the rendered page gives those headings. The file SHALL never be authored or committed.
+`/static/search/index.json` SHALL be a reactive file generated from the same Contentful listing and topic entries the pages render, served by the production handler and by `loom dev`, and refreshed when a topic is published: one entry per listed topic lead (`anchor: ''`) and one per h2/h3 section, each carrying `slug`, `title`, `group`, `heading`, `anchor`, `level` and the section's plain-text prose (paragraphs, lists, quotes, table cells, inline code — fenced code blocks excluded). Section anchors SHALL equal the ids the rendered page gives those headings. The file SHALL never be authored or committed.
 
 #### Scenario: Every listed topic is indexed
 
@@ -67,6 +67,11 @@ The build tool's `artifacts` hook SHALL write `/static/search/index.json` from t
 
 - **WHEN** `pnpm dev` is running with Contentful credentials and the palette opens
 - **THEN** `/static/search/index.json` is served from the dev build's content source, and a query lists results that route to their headings
+
+#### Scenario: A published topic is searchable
+
+- **WHEN** a new topic is published and the purge completes
+- **THEN** the next index request includes the topic's entries, with no rebuild
 
 ### Requirement: Search code and data load only on first open
 

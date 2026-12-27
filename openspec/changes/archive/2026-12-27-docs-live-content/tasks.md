@@ -55,6 +55,6 @@
 
 ## 9. Production cut-over
 
-- [ ] 9.1 Ask the maintainer before changing `loom-js-loom`, `loom-js-services` or Contentful. Then set the runtime variables and Node 24.x from the Migration Plan.
-- [ ] 9.2 After the release and deploy, add the Contentful webhook to `/_loom/changes/contentful`, publish a test edit, check the 200 and the refreshed page, then delete the deploy-hook webhook.
-- [ ] 9.3 At archive: rewrite `app-edge-caching`'s Purpose, which still says publishes trigger rebuilds.
+- [x] 9.1 Ask the maintainer before changing `loom-js-loom`, `loom-js-services` or Contentful. Then set the runtime variables and Node 24.x from the Migration Plan.
+- [x] 9.2 After the release and deploy, add the Contentful webhook to `/_loom/changes/contentful`, publish a test edit, check the 200 and the refreshed page, then delete the deploy-hook webhook.
+- [x] 9.3 At archive: rewrite `app-edge-caching`'s Purpose, which still says publishes trigger rebuilds.
